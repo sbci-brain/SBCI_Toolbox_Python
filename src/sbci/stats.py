@@ -1555,12 +1555,20 @@ def icc(sessions, kind: str = "agreement") -> np.ndarray:
         agreement    (MSR - MSE) / (MSR + (k - 1) MSE + k (MSC - MSE) / n)
         consistency  (MSR - MSE) / (MSR + (k - 1) MSE)
 
+    ``MSE`` comes from the data centred on both their subject and their
+    session means, so it is never negative, and data that are each
+    subject's level plus each session's have none: their consistency is 1
+    exactly. A sum of squares below 1e-20 of the data's own (agreement to
+    about ten significant digits) is rounding, and counts as zero.
+
     ``NaN`` where a feature has a missing value; where it does not vary
     beyond rounding -- its sum of squares about the mean is below 1e-20 of
-    its sum of squares, agreement to about ten significant digits, so a
-    feature of 1e6 plus a spread of 1e-5 counts as constant; or where the
-    formula's denominator is not positive, as with two subjects and two
-    sessions whose subject and session means all agree.
+    its sum of squares, so a feature of 1e6 plus a spread of 1e-5 counts as
+    constant; or where the formula's denominator is not positive, as with
+    two subjects and two sessions whose subject and session means all
+    agree. A feature that differs between sessions but not between subjects
+    -- every subject reads the same on each day -- has agreement 0 and
+    consistency ``NaN``: no subject stands apart, and no error measures it.
 
     Examples
     --------
@@ -1589,10 +1597,19 @@ def icc(sessions, kind: str = "agreement") -> np.ndarray:
     if k < 2 or n < 2:
         raise ValueError(f"an ICC needs two sessions and two subjects at least; got {k} and {n}")
     grand = data.mean(axis=(0, 1))
-    between_subjects = k * ((data.mean(axis=0) - grand) ** 2).sum(axis=0)
-    between_sessions = n * ((data.mean(axis=1) - grand) ** 2).sum(axis=0)
-    spread = ((data - grand) ** 2).sum(axis=(0, 1))
-    residual = spread - between_subjects - between_sessions
+    subject_means = data.mean(axis=0)
+    session_means = data.mean(axis=1)
+    between_subjects = k * ((subject_means - grand) ** 2).sum(axis=0)
+    between_sessions = n * ((session_means - grand) ** 2).sum(axis=0)
+    # The residual from the data centred on both its subjects and its sessions: never
+    # negative, and exactly zero for data that are a subject's level plus a session's.
+    # Taken as the total less the two others, it is rounding of either sign where those
+    # cancel, and a feature only the sessions move would read 1, -1 or NaN at random.
+    residual = ((data - subject_means[None] - session_means[:, None] + grand) ** 2).sum(axis=(0, 1))
+    magnitude = (data * data).sum(axis=(0, 1))
+    # A sum of squares below ten significant digits of the data's is rounding: zero.
+    between_subjects = np.where(between_subjects > 1e-20 * magnitude, between_subjects, 0.0)
+    residual = np.where(residual > 1e-20 * magnitude, residual, 0.0)
     msr = between_subjects / (n - 1)
     msc = between_sessions / (k - 1)
     mse = residual / ((n - 1) * (k - 1))
@@ -1605,7 +1622,8 @@ def icc(sessions, kind: str = "agreement") -> np.ndarray:
     # A feature that agrees with itself to ten significant digits does not vary:
     # what is left is the rounding of its mean, which over itself reads 1, as a
     # constant 0.1 did until 6 October 2026.
-    varies = spread > 1e-20 * (data * data).sum(axis=(0, 1))
+    spread = ((data - grand) ** 2).sum(axis=(0, 1))
+    varies = spread > 1e-20 * magnitude
     usable = np.isfinite(data).all(axis=(0, 1)) & varies & (denominator > 0)
     return np.where(usable, value, np.nan)
 

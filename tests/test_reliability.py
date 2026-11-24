@@ -201,3 +201,50 @@ def test_a_feature_constant_to_rounding_has_no_icc_and_a_small_spread_has_one():
     subject = rng.standard_normal(6)
     small = 1e3 + 1e-3 * (subject[None, :, None] + 0.1 * rng.standard_normal((2, 6, 1)))
     assert np.isfinite(icc(small)).all() and icc(small)[0] > 0.9
+
+
+# --- the November 2026 review ------------------------------------------------------
+
+
+def test_a_feature_only_the_sessions_move_has_agreement_zero_and_no_consistency():
+    """Every subject alike on each day: consistency read 1.0, -1.0 or NaN at random.
+
+    The residual mean square was the total less the subjects' and the sessions', which cancel
+    to rounding of either sign; from the doubly centred data it is zero, as the subjects' is.
+    """
+    rng = np.random.default_rng(0)
+    levels = rng.uniform(0, 1, (2, 1, 100))
+    alike = np.repeat(levels, 10, axis=1)  # (sessions, subjects, features)
+    np.testing.assert_array_equal(icc(alike), 0.0)
+    assert np.isnan(icc(alike, "consistency")).all()
+    days = np.stack([np.full(10, 0.3), np.full(10, 0.5)])[:, :, None]
+    assert icc(days)[0] == 0.0 and np.isnan(icc(days, "consistency")[0])
+
+
+def test_additive_data_are_consistent_exactly_and_ordinary_data_match_the_anova():
+    """A subject's level plus a session's: consistency 1, where it read above 1 half the time.
+
+    On data with an error term both kinds equal the formulas evaluated on a two-way ANOVA fitted
+    by least squares, an independent route to the residual sum of squares.
+    """
+    rng = np.random.default_rng(1)
+    additive = rng.standard_normal((1, 200, 500)) + rng.standard_normal((3, 1, 500))
+    np.testing.assert_array_equal(icc(additive, "consistency"), 1.0)
+    assert (icc(additive) <= 1.0).all()
+    k, n = 3, 25
+    data = rng.standard_normal((k, n, 4)) + 2.0 * rng.standard_normal((1, n, 4))
+    data += rng.standard_normal((k, 1, 4))
+    subject = np.tile(np.eye(n), (k, 1))
+    session = np.repeat(np.eye(k), n, axis=0)
+    two_way = np.column_stack([subject, session[:, 1:]])
+    for f in range(4):
+        y = data[:, :, f].ravel()
+        rss = float(np.sum((y - two_way @ np.linalg.lstsq(two_way, y, rcond=None)[0]) ** 2))
+        grand = y.mean()
+        msr = k * np.sum((data[:, :, f].mean(axis=0) - grand) ** 2) / (n - 1)
+        msc = n * np.sum((data[:, :, f].mean(axis=1) - grand) ** 2) / (k - 1)
+        mse = rss / ((n - 1) * (k - 1))
+        agreement = (msr - mse) / (msr + (k - 1) * mse + k * (msc - mse) / n)
+        consistency = (msr - mse) / (msr + (k - 1) * mse)
+        assert icc(data)[f] == pytest.approx(agreement, rel=1e-12)
+        assert icc(data, "consistency")[f] == pytest.approx(consistency, rel=1e-12)
