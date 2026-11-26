@@ -16,8 +16,8 @@ kernels, frames and the adjacency to ``single``), and everything downstream of
 the gradient to a few parts in a million. The six-iteration registration is
 stepped here with the same arithmetic, each step smoothed into the field as the
 reference does; nothing folds and the cost falls at every step, so the
-reference's handling of a refused step and of a rise (items 3 and 4 of the
-ConSEAL docstring) never acts, and the loop says so if it would.
+reference's handling of a refused step and of a rise (PORTING.md item 7,
+entries 3 and 4) never acts, and the loop says so if it would.
 """
 
 from __future__ import annotations

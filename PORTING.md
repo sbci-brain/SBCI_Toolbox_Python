@@ -1434,8 +1434,10 @@ selection. Until item 22 removed it, `strict_upstream=True` reproduced the
 reference's arithmetic in 1 to 4, 7, 12, 13 and 15 to 17, its settings (8) and
 its rigid search without turns about z (item 18);
 `tests/reference/reference_conseal.py` keeps what the comparisons and probes
-need, 1, 2, 12, 13, 15 and 16 (item 22). Numbering matches the module
-docstring.
+need, 1, 2, 12, 13, 15 and 16 (item 22). Until November 2026 the module
+docstring listed these entries under the same numbers, and older records here
+cite them as its items; the docstrings and tests cite them as this item's
+entries now.
 
 1. **A gradient term in the wrong tangent frame.** `Concon.evaluate` forms
    `Dx = dK A K'` and symmetrizes it, `Dx + Dx.'`, before projecting each row
@@ -1461,10 +1463,15 @@ docstring.
    step that caused it is already composed and is what is returned. `Final
    Cost` prints `cost(iter)`, the previous value. (The same family of defect
    as item 4's second bug.)
-5. **The cost is a plain sum over vertex pairs.** The Voronoi integration
-   matrix `A` is built and never used. The gradient is the consistent gradient
-   of that plain sum, so this is a discretization choice and not a bug;
-   `area_weighted=True` weights both.
+5. **The cost is a plain sum over vertex pairs, not the paper's integral.**
+   `Encore` builds the Voronoi integration matrix `A` and never uses it.
+   The gradient it computes is the consistent gradient of that plain sum, so
+   this is a discretization choice rather than a bug -- on an icosphere the
+   two differ by the spread of vertex areas. `area_weighted=True` weights
+   both the cost and its gradient with the areas, divided by their mean so
+   that the cost stays on the plain sum's scale: the raw areas made it about
+   40,000 times smaller on ico4, below the stopping threshold, and a
+   registration stopped before its first step (until October 2026).
 6. **`int16` triangle indices** overflow once both hemispheres exceed 32,767
    vertices, i.e. ico6 and finer. The author's `Encore-main` copy already uses
    `int32`; the port uses `int64`.
@@ -1472,11 +1479,39 @@ docstring.
    as the streamline's own contribution, without its barycentric weights and
    with `1/(M-1)` where the symmetrized adjacency uses `1/(2N)`. Bandwidth
    selection only; the paper fixes `sigma = 0.005`.
-8. **Undocumented regularization.** The paper says none; the public code
-   smooths the velocity field by 5% of its cotangent Laplacian at every
-   composition and clamps the largest step to 0.2 (`compute_step_size`). The
-   fork has neither. Both were the defaults until item 19 made the paper's
-   settings the defaults; the public code's are the `PUBLIC_*` constants.
+8. **The paper says no explicit regularization**; the public code smooths the
+   velocity field by 5% of its cotangent Laplacian at every step, caps the
+   gradient's largest per-vertex norm at 0.2 -- so a step moves a vertex at
+   most 0.01 radians -- and steps by 0.05 until the cost falls by
+   less than 1e-4. The author's research fork (`Encore/` on Longleaf, the
+   lineage of the paper's experiments) has neither regularization, steps by
+   0.1 until the cost changes by less than 1e-6, as the paper states,
+   differentiates `Q` by ENCORE's central differences instead of the
+   analytic kernel derivative, and composes each step directly onto the
+   warp so far rather than through a stationary velocity field. Run in
+   MATLAB on the same subjects as this module (item 19), the fork
+   undid 96% of each of three known warps, where the public code's settings
+   stopped at 52% to 75%; but its warp of two real subjects folded 111
+   triangles, and this module's update with the fork's direct composition
+   folded 166. The stationary velocity field, which refuses a step that would
+   fold, folded none, and at the paper's settings undid 93% to 97% of the
+   known warps. On 24 more known warps nothing folded: the fork ended closer
+   on warps up to about three degrees on average, the velocity field on
+   larger ones, up to the six degrees the real pair's endpoints moved. So
+   since 7 October 2026 the defaults are the paper's
+   settings -- no smoothing, no clamp, a step of 0.1 and a threshold of 1e-6,
+   up to 1000 iterations -- with this module's update: the analytic
+   derivative and the velocity field. On small warps the fork's edge was
+   where its descent stopped and how narrow its kernel is: its own
+   `spherical_heat_kernel.m` weighs `(2l+1)^(3/2)`, which at its 0.005 is
+   as narrow as this heat kernel at 0.0027, and an absolute threshold stops a
+   small warp, whose cost is small, early. So since 11 October 2026 the
+   kernel is narrowed to the paper's width, `sigma=0.0027`, and the
+   threshold is capped at 1e-5 of the starting cost: on the 24 known warps
+   this module then undid 98.9% on average, the closest of every method on
+   each of them, against 94.3% before and the fork's 95.8%, with nothing
+   folded (item 19). The public code's settings stay available as
+   the `PUBLIC_*` constants of this module.
 9. `get_template` counts subjects with `size(Fs, 1)`, so a row cell array
    silently uses one subject; and `acos(trace(Q Q_mu))` is taken without a
    clip, which rounding above 1 turns complex in MATLAB.
@@ -1497,22 +1532,76 @@ docstring.
     where `F` was negative and clamped to zero, the derivative of
     `sqrt(max(F, 0))` is zero, but the reference multiplies a nonzero `dF` by
     `5e14`.
-14. **The tangent basis shares ENCORE's Legendre recurrence**, with its wrong
-    m = 0 term (item 4, *Four more*; item 8). The basis fields are right,
-    their divergences are not, and the gradient uses them. Corrected, in both
-    modes from item 21 until item 22 left one; `conseal_compare.py` rebuilds
-    the reference's geometry for the comparison above. Found by the review of
-    5 October 2026, which also found a defect of the port's own: `register()`
+14. **The tangent basis shares ENCORE's Legendre recurrence**, whose `m = 0`
+    term applies the unnormalized relation to normalized functions
+    (`sbci.alignment._legendre_derivatives`). The basis fields come out
+    right; the divergence of every zonal field, which enters the gradient
+    through `grid.laplacian`, is too large by `2 / (1 + 1/(l(l+1)))`.
+    Found by the review of 5 October 2026 (item 4, *Four more*; item 8);
+    since 11 October 2026 nothing in the package reproduces it (item 21), and
+    `conseal_compare.py` rebuilds the reference's geometry for the comparison
+    above. The same review found a defect of the port's own: `register()`
     copied an `EndpointConnectome` but kept its older committed locations, so
     an object returned by one alignment was silently reset at the start of
     the next; it now commits the copy's current locations first.
-15. **The Karcher median stops on its starting subject** when that subject's
-    square-root density rounds to a squared norm below 1 (item 9).
-16. **The velocity field is smoothed as two scalar components**, which mixes
-    frames where they turn sharply around a coordinate pole (item 9).
-17. **A rigid rotation is held as a velocity field**, realized 1.6 degrees
-    off at 150 degrees and eroded by every later smoothing (item 9). The
-    port holds it exactly, outside the field.
+15. **The Karcher median can stop on its starting subject.** `get_template`
+    starts from the subject nearest the mean and weights every subject by the
+    inverse of its distance to the estimate. For the starting subject that
+    distance is `acos` of its own squared norm, which is one only to the
+    rounding of the `single` barycentric weights: a norm 1e-10 short of one
+    reads as 1.4e-5 radians, a weight near 1e5 that makes the first Weiszfeld
+    step shorter than the 0.005 stopping length, and the template is that
+    subject (a norm past one clips to zero and does no harm). The port
+    normalizes the square-root densities to unit norm first, and a subject
+    within 1e-6 radians of the estimate counts as coincident, contributing
+    neither a direction nor a weight. Found by the second review of 5 October
+    2026 (item 9).
+16. **The velocity field is smoothed component by component.** The 5%
+    Laplacian smoothing of entry 8 is applied to the `(e1, e2)` components as
+    two scalars. The frame turns with longitude -- by 72 degrees between
+    neighbours of a coordinate pole -- so the average over neighbours there
+    mixes vectors expressed in incompatible frames: ten smoothing passes move
+    the polar vertices of a 20-degree rotation by 8.4 and 8.5 degrees and
+    their neighbours by up to 11.5, where vertices more than 20 degrees from a
+    pole move 0.14 on average; the vertex at the pole follows only half of a
+    4-degree shift of the
+    endpoints around it (3.5 degrees once corrected), and 100 passes keep
+    98.9% of a rotation about the coordinate z axis but 90.5% of one about a
+    tilted axis. The port smooths the field with the connection
+    Laplacian, which carries each neighbour's vector to the vertex by parallel
+    transport before the cotangent weights combine them: it does not depend
+    on the frame, keeps 97.6% of a rotation about any axis, and within 10
+    degrees of the coordinate equator, where the frame is nearly parallel,
+    differs from the reference's smoothing of a rotation, after one
+    smoothing, by at most 1.7e-4 of the field for a rotation about the
+    coordinate axis and 1.3e-3 to 1.5e-3 about others (2.8e-3 to 2.0e-2
+    after 100). Nearly all of that is the reference's cotangent layout (entry
+    12): smoothing the frame components with the corrected weights differs
+    from the connection Laplacian there by 1.3e-5 to 8.3e-5
+    (`tests/reference/fourth_list_probe.py`; until 6 October 2026 this
+    said 1e-4, which holds about the coordinate axis only). Smoothing the
+    3-vectors per Cartesian component, the port's first correction, projects
+    the neighbours' vectors onto the tangent plane instead, which drops a
+    curvature term: on the unit sphere it adds the field itself to the
+    connection Laplacian, so a rotation, which that maps to itself, was
+    damped twice as fast (95.2%). Found by the second review of 5 October
+    2026 (item 9); the third review found the curvature term (item 10).
+17. **A rigid rotation is held as a velocity field.** `rotate`, which the
+    rigid initialization uses, sets the field to the rotation's own rotational
+    field and realizes it by scaling and squaring, whose first scaled step
+    follows a great circle where the rotation moves a point along a small
+    circle; six squarings double that error each time, to 0.035 degrees at a
+    20-degree rotation, 1.6 at 150 and 2.3 at a half turn. And every later
+    step smooths the field by 5%, rotation and all, so over the 100 iterations
+    of a registration a 150-degree rotation erodes to 146.2 degrees (entry 16's
+    smoothing; 142.6 with the projected 3-vectors it replaced), which the
+    gradient has to keep restoring. The port holds the rotation exactly,
+    outside the field, and the warp is the field's flow after it; the field
+    carries only the deformation. Its inverse is the same two parts in the
+    other order -- the flow of the negated field, then the inverse rotation --
+    so `invert` is exact: inverting twice gives back the warp, bit for bit.
+    Found by the second review of 5 October 2026, which measured the first
+    effect (item 9).
 
 ### The gradient, measured
 

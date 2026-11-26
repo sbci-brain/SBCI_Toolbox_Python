@@ -1,6 +1,6 @@
 """The reference's arithmetic in ConSEAL, for comparing with its MATLAB run or measuring beside it.
 
-The package corrects these errors, items of the ConSEAL module docstring. Until 11 October 2026
+The package corrects these errors, entries of PORTING.md item 7. Until 11 October 2026
 ``strict_upstream=True`` reproduced them; PORTING.md item 22 removed it once the defaults were
 shown to undo known warps better. Each function here is that switch's code, moved out of the
 package unchanged, for ``conseal_compare.py`` and the probes that measured the reference

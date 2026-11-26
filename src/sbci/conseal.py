@@ -21,173 +21,31 @@ mismatch gives a tangent displacement, a stationary velocity field absorbs it,
 the endpoints ride along with the warped vertices, and ``F`` is recomputed
 from where they now sit. Nothing is ever resampled.
 
-What was found in the reference while porting
----------------------------------------------
-The reference is research code. The port corrects items 1 to 4, 6, 7 and 9 to
-17 below, takes the paper's settings for item 8, and keeps 5 as the choice it
-is. Until 11 October 2026 ``strict_upstream=True`` reproduced the reference's
-arithmetic, settings and all. It went once ConSEAL's defaults were shown to
-undo known warps better (PORTING.md item 22). PORTING.md items 7 and 19 have
-the other measurements.
+What it computes
+----------------
+- ``A``, each streamline's mass on the vertex pairs of its two triangles, the
+  products of its endpoints' barycentric weights, symmetrized and summing to
+  one (:meth:`EndpointConnectome.adjacency`); ``F = K^T A K`` with the
+  row-normalized heat kernel ``K`` (:class:`HeatKernelBuilder`), clamped at
+  zero; and ``Q = sqrt(F)``.
+- The cost ``sum (Q1 - Q2)^2`` over vertex pairs, weighted by their areas with
+  ``area_weighted=True``, and its gradient over a tangent basis of each
+  hemisphere (:meth:`ConSEAL.register`).
+- A step of ``delta`` times the gradient (its largest per-vertex norm capped at
+  ``step_clamp``, by default not at all), added to each hemisphere's stationary
+  velocity field (smoothed by ``viscosity``, by default not at all) and refused
+  where it would fold a triangle (:class:`StationaryWarp`); a step that would
+  fold, or raises the cost, is halved and tried again, up to ``halvings``
+  times. The descent stops when a step lowers the cost by less than
+  ``min(threshold, relative_threshold * starting cost)``, when every try of a
+  step fails, or after ``max_iterations``.
+- Optionally a rotation of each hemisphere first, the two chosen together
+  (``init_rotation=True``), and the cohort's Karcher-median template
+  (:meth:`ConSEAL.template`).
 
-1. **The gradient contains a term evaluated in the wrong tangent frame.**
-   ``Concon.evaluate`` forms ``Dx = dK A K^T`` and then symmetrizes it,
-   ``Dx + Dx.'``, before projecting every row onto that row's frame
-   ``(e1, e2)``. The transposed term is the derivative of ``F(a, c)`` with
-   respect to the *other* vertex ``c``, a vector tangent at ``c``, dotted with
-   a frame at ``a``. ``Encore.compute_gradient`` already accounts for the
-   second slot through its factor of two, exactly as ENCORE does with its
-   single-slot derivative, so the extra term is spurious.
-2. **The kernel derivative is of the wrong product.** ``SConcon.evaluate``
-   returns ``K~^T A K~`` with ``K~`` the row-normalized kernel (each *source*
-   vertex spreads unit mass), but ``SphericalHeatKernel`` differentiates
-   ``K~`` with respect to its *row* vertex, normalization included, and
-   ``Concon.evaluate`` contracts it as ``dK A K~^T`` -- the derivative of
-   ``K~ A K~^T``, whose normalization sits on the evaluation side. The two
-   agree only where the kernel's row sums are constant.
-3. **A rejected warp step still pollutes the velocity field.**
-   ``SphericalWarp.compose`` refuses an update that would fold a triangle, but
-   has already added the displacement (and smoothed it) into the stationary
-   velocity field, so the field and the vertex positions disagree from then
-   on.
-4. **A cost increase is accepted as convergence.** ``Encore.register`` stops
-   when the cost falls by less than the threshold, which includes rising; the
-   step that made it rise has already been composed and is what is returned,
-   and ``Final Cost`` prints the previous iteration's value.
-5. **The cost is a plain sum over vertex pairs, not the paper's integral.**
-   ``Encore`` builds the Voronoi integration matrix ``A`` and never uses it.
-   The gradient it computes is the consistent gradient of that plain sum, so
-   this is a discretization choice rather than a bug -- on an icosphere the
-   two differ by the spread of vertex areas. ``area_weighted=True`` weights
-   both the cost and its gradient with the areas, divided by their mean so
-   that the cost stays on the plain sum's scale: the raw areas made it about
-   40,000 times smaller on ico4, below the stopping threshold, and a
-   registration stopped before its first step (until October 2026).
-6. **Triangle indices are ``int16``**, which overflows once both hemispheres
-   exceed 32,767 vertices -- ico6 and finer. The author's ``Encore-main`` copy
-   already changes this to ``int32``; this port uses ``int64``.
-7. **The leave-one-out bandwidth score removes an approximate self-term**
-   (no barycentric weights, ``1/(M-1)`` rather than the ``1/(2N)`` of the
-   symmetrized adjacency). Only :meth:`HeatKernelBuilder.cross_validate` is
-   affected, and the published pipeline fixes ``sigma = 0.005`` anyway.
-8. **The paper says no explicit regularization**; the public code smooths the
-   velocity field by 5% of its cotangent Laplacian at every step, caps the
-   gradient's largest per-vertex norm at 0.2 -- so a step moves a vertex at
-   most 0.01 radians -- and steps by 0.05 until the cost falls by
-   less than 1e-4. The author's research fork (``Encore/`` on Longleaf, the
-   lineage of the paper's experiments) has neither regularization, steps by
-   0.1 until the cost changes by less than 1e-6, as the paper states,
-   differentiates ``Q`` by ENCORE's central differences instead of the
-   analytic kernel derivative, and composes each step directly onto the
-   warp so far rather than through a stationary velocity field. Run in
-   MATLAB on the same subjects as this module (PORTING.md item 19), the fork
-   undid 96% of each of three known warps, where the public code's settings
-   stopped at 52% to 75%; but its warp of two real subjects folded 111
-   triangles, and this module's update with the fork's direct composition
-   folded 166. The stationary velocity field, which refuses a step that would
-   fold, folded none, and at the paper's settings undid 93% to 97% of the
-   known warps. On 24 more known warps nothing folded: the fork ended closer
-   on warps up to about three degrees on average, the velocity field on
-   larger ones, up to the six degrees the real pair's endpoints moved. So
-   since 7 October 2026 the defaults are the paper's
-   settings -- no smoothing, no clamp, a step of 0.1 and a threshold of 1e-6,
-   up to 1000 iterations -- with this module's update: the analytic
-   derivative and the velocity field. On small warps the fork's edge was
-   where its descent stopped and how narrow its kernel is: its own
-   ``spherical_heat_kernel.m`` weighs ``(2l+1)^(3/2)``, which at its 0.005 is
-   as narrow as this heat kernel at 0.0027, and an absolute threshold stops a
-   small warp, whose cost is small, early. So since 11 October 2026 the
-   kernel is narrowed to the paper's width, ``sigma=0.0027``, and the
-   threshold has a floor of 1e-5 of the starting cost: on the 24 known warps
-   this module then undid 98.9% on average, the closest of every method on
-   each of them, against 94.3% before and the fork's 95.8%, with nothing
-   folded (PORTING.md item 19). The public code's settings stay available as
-   the ``PUBLIC_*`` constants of this module.
-9. ``get_template`` sizes the cohort with ``size(Fs, 1)``, so a row cell
-   array silently registers one subject, and it takes ``acos`` of an inner
-   product that rounding can push past one, which MATLAB returns complex.
-10. The shipped scripts do not run: ``README.md``, ``simulation.m`` and
-    ``real_data_registration.m`` construct the abstract ``Concon``,
-    ``random_diffeomorphism.m`` calls a ``compose_warp`` that does not exist,
-    and ``simulation.m`` copies ``lh_warp`` where it means ``rh_warp``.
-11. Kernels, frames and the adjacency accumulate in single precision. This
-    port is float64 throughout.
-12. **The cotangent Laplacian weights each edge with an adjacent angle.**
-    ``cot_matrix`` puts the cotangent of the angle at ``i2`` on the edge
-    ``(i2, i3)``; the cotangent formula weights an edge by the angle *opposite*
-    it. The result is still a symmetric graph Laplacian that annihilates
-    constants, so the 5% smoothing still smooths -- with the weights around the
-    twelve five-valent vertices swapped (0.33 for 0.73).
-13. **The square root's chain rule divides by a floor where the density was
-    clamped.** ``Q_transform`` scales the derivative by ``1 / (2 max(Q, 1e-15))``;
-    where ``F`` was negative -- the unclamped barycentric weights allow that --
-    and clamped to zero, the derivative of ``sqrt(max(F, 0))`` is zero but the
-    reference multiplies a nonzero ``dF`` by ``5e14``.
-14. **The tangent basis shares ENCORE's Legendre recurrence**, whose ``m = 0``
-    term applies the unnormalized relation to normalized functions
-    (:func:`sbci.alignment._legendre_derivatives`). The basis fields come out
-    right; the divergence of every zonal field, which enters the gradient
-    through ``grid.laplacian``, is too large by ``2 / (1 + 1/(l(l+1)))``.
-    Found by the review of 5 October 2026; since 11 October 2026 nothing in
-    the package reproduces it (PORTING.md item 21).
-15. **The Karcher median can stop on its starting subject.** ``get_template``
-    starts from the subject nearest the mean and weights every subject by the
-    inverse of its distance to the estimate. For the starting subject that
-    distance is ``acos`` of its own squared norm, which is one only to the
-    rounding of the ``single`` barycentric weights: a norm 1e-10 short of one
-    reads as 1.4e-5 radians, a weight near 1e5 that makes the first Weiszfeld
-    step shorter than the 0.005 stopping length, and the template is that
-    subject (a norm past one clips to zero and does no harm). The port
-    normalizes the square-root densities to unit norm first, and a subject
-    within 1e-6 radians of the estimate counts as coincident, contributing
-    neither a direction nor a weight. Found by the second review of 5 October
-    2026.
-16. **The velocity field is smoothed component by component.** The 5%
-    Laplacian smoothing of item 8 is applied to the ``(e1, e2)`` components as
-    two scalars. The frame turns with longitude -- by 72 degrees between
-    neighbours of a coordinate pole -- so the average over neighbours there
-    mixes vectors expressed in incompatible frames: ten smoothing passes move
-    the polar vertices of a 20-degree rotation by 8.4 and 8.5 degrees and
-    their neighbours by up to 11.5, where vertices more than 20 degrees from a
-    pole move 0.14 on average; the vertex at the pole follows only half of a
-    4-degree shift of the
-    endpoints around it (3.5 degrees once corrected), and 100 passes keep
-    98.9% of a rotation about the coordinate z axis but 90.5% of one about a
-    tilted axis. The port smooths the field with the connection
-    Laplacian, which carries each neighbour's vector to the vertex by parallel
-    transport before the cotangent weights combine them: it does not depend
-    on the frame, keeps 97.6% of a rotation about any axis, and within 10
-    degrees of the coordinate equator, where the frame is nearly parallel,
-    differs from the reference's smoothing of a rotation, after one
-    smoothing, by at most 1.7e-4 of the field for a rotation about the
-    coordinate axis and 1.3e-3 to 1.5e-3 about others (2.8e-3 to 2.0e-2
-    after 100). Nearly all of that is the reference's cotangent layout (item
-    12): smoothing the frame components with the corrected weights differs
-    from the connection Laplacian there by 1.3e-5 to 8.3e-5
-    (``tests/reference/fourth_list_probe.py``; until 6 October 2026 this
-    said 1e-4, which holds about the coordinate axis only). Smoothing the
-    3-vectors per Cartesian component, the port's first correction, projects
-    the neighbours' vectors onto the tangent plane instead, which drops a
-    curvature term: on the unit sphere it adds the field itself to the
-    connection Laplacian, so a rotation, which that maps to itself, was
-    damped twice as fast (95.2%). Found by the second review of 5 October
-    2026; the third review found the curvature term.
-17. **A rigid rotation is held as a velocity field.** ``rotate``, which the
-    rigid initialization uses, sets the field to the rotation's own rotational
-    field and realizes it by scaling and squaring, whose first scaled step
-    follows a great circle where the rotation moves a point along a small
-    circle; six squarings double that error each time, to 0.035 degrees at a
-    20-degree rotation, 1.6 at 150 and 2.3 at a half turn. And every later
-    step smooths the field by 5%, rotation and all, so over the 100 iterations
-    of a registration a 150-degree rotation erodes to 146.2 degrees (item 16's
-    smoothing; 142.6 with the projected 3-vectors it replaced), which the
-    gradient has to keep restoring. The port holds the rotation exactly,
-    outside the field, and the warp is the field's flow after it; the field
-    carries only the deformation. Its inverse is the same two parts in the
-    other order -- the flow of the negated field, then the inverse rotation --
-    so ``invert`` is exact: inverting twice gives back the warp, bit for bit.
-    Found by the second review of 5 October 2026, which measured the first
-    effect.
+The errors of the reference that the port corrects, and the measurements behind
+the defaults, are in PORTING.md items 7 and 19; the docstrings here cite the
+errors as item 7's entries ("PORTING.md item 7, entry 8").
 """
 
 from __future__ import annotations
@@ -224,7 +82,7 @@ DEFAULT_SIGMA = 0.0027
 """Kernel bandwidth: at 0.0027 this heat kernel is as narrow as the kernel the paper's
 experiments ran, the fork's ``kde/spherical_heat_kernel.m`` at its 0.005, whose normalized
 Legendre functions weigh ``(2l+1)^(3/2)``: cut at 12.4 degrees against its 12.0, 32 nonzeros a
-row against its 29, its rows spread 5.6 degrees against 6.0 (module docstring, item 8)."""
+row against its 29, its rows spread 5.6 degrees against 6.0 (PORTING.md item 19)."""
 
 PUBLIC_SIGMA = 0.005
 """The public code's bandwidth for this kernel: cut at 21.5 degrees, 89 nonzeros a row, its
@@ -628,7 +486,7 @@ class EndpointConnectome:
         :meth:`HeatKernelBuilder.compute`) also returns the derivatives of
         ``F(a, c)`` with respect to moving the evaluation point ``a`` along its
         frame, ``(D_e1, D_e2)``. The reference forms ``dK A K^T + (dK A K^T)^T``
-        instead (module docstring, items 1 and 2).
+        instead (PORTING.md item 7, entries 1 and 2).
         """
         xp = _device.array_module(self.device)
         kernel = _as_sparse(kernel, self.device)
@@ -675,7 +533,7 @@ class EndpointConnectome:
 
         ``F`` is clamped at zero, so its square root has derivative zero
         wherever it was clamped. The reference divides by ``2 max(Q, 1e-15)``
-        there instead (module docstring, item 13).
+        there instead (PORTING.md item 7, entry 13).
         """
         xp = _device.array_module(self.device)
         if derivative is None:
@@ -885,7 +743,7 @@ class HeatKernelBuilder:
         the *evaluation* vertex ``a`` with the source normalization ``s_i`` held
         fixed, which is what differentiating ``F = K~^T A K~`` in its first
         argument needs. The reference differentiates with respect to the *row*
-        vertex ``i``, normalization included (module docstring, item 2).
+        vertex ``i``, normalization included (PORTING.md item 7, entry 2).
         """
         from scipy import sparse
 
@@ -928,7 +786,7 @@ class HeatKernelBuilder:
 
         Port of ``Kernel.cross_validate_sigma``. The reference subtracts an
         approximate self-term, ``K(t_in, t_in) K(t_out, t_out)' / (M - 1)``
-        (module docstring, item 7); the port removes each streamline's actual
+        (PORTING.md item 7, entry 7); the port removes each streamline's actual
         contribution to the symmetrized density, so the score is an exact
         leave-one-out.
         """
@@ -974,7 +832,7 @@ def cotangent_laplacian(vertices, faces):
 
     Each edge is weighted by half the cotangent of the angle opposite it. The
     reference's ``cot_matrix`` weights it with an *adjacent* angle instead
-    (module docstring, item 12).
+    (PORTING.md item 7, entry 12).
     """
     from scipy import sparse
 
@@ -1022,14 +880,14 @@ class StationaryWarp:
     of a tangent field ``velocity`` (``(P, 2)`` in the ``(e1, e2)`` frame),
     computed by scaling and squaring with barycentric interpolation and
     parallel transport. Composing is addition of velocity fields, followed by
-    the reference's 5% Laplacian smoothing (module docstring, item 8), with
+    the reference's 5% Laplacian smoothing (PORTING.md item 7, entry 8), with
     the connection Laplacian, which compares neighbouring vectors by parallel
-    transport, rather than on the frame components (item 16).
+    transport, rather than on the frame components (entry 16).
 
     A rigid rotation set by :meth:`rotate` is held exactly, as ``rigid``, and
     the warp is the field's flow after it: the field then carries only the
     deformation, which the flow computes accurately and the smoothing is meant
-    for (item 17). ``rigid`` is the identity until :meth:`rotate` is called,
+    for (entry 17). ``rigid`` is the identity until :meth:`rotate` is called,
     and the warp is then the flow alone, exactly as before.
     """
 
@@ -1062,7 +920,7 @@ class StationaryWarp:
         self._query = MeshQuery(self.base, self.faces)
         self._laplacian = cotangent_laplacian(self.base, self.faces)
         # the connection Laplacian's off-diagonal entries, along which the smoothing
-        # carries each neighbour's vector to the vertex (module docstring, item 16)
+        # carries each neighbour's vector to the vertex (PORTING.md item 7, entry 16)
         entries = self._laplacian.tocoo()
         off_diagonal = entries.row != entries.col
         self._edges = (
@@ -1184,8 +1042,8 @@ class StationaryWarp:
         """Add a tangent displacement to the velocity field and re-flow; returns whether applied.
 
         An update that would fold a triangle is refused. The reference keeps
-        the refused displacement in the velocity field regardless (module
-        docstring, item 3) and smooths the frame components as scalars (item
+        the refused displacement in the velocity field regardless (PORTING.md
+        item 7, entry 3) and smooths the frame components as scalars (entry
         16). ``displacement`` is ``(n_vertices, 2)``, in the ``(e1, e2)`` frame;
         a single row was added to every vertex.
 
@@ -1230,7 +1088,7 @@ class StationaryWarp:
         component would project the neighbours' vectors onto the tangent plane
         instead, which drops a curvature term and damps a rotation twice as
         fast. The reference smooths the ``(e1, e2)`` components as two scalars,
-        which mixes frames where they turn sharply (module docstring, item 16).
+        which mixes frames where they turn sharply (PORTING.md item 7, entry 16).
         """
         ambient = self.e1 * velocity[:, :1] + self.e2 * velocity[:, 1:]
         rows, cols, weights = self._edges
@@ -1264,8 +1122,8 @@ class StationaryWarp:
 
         The rotation becomes the warp's rigid part and the velocity field is
         cleared, so the vertices are the rotated vertices to rounding and later
-        steps deform after the rotation without eroding it (module docstring,
-        item 17). The reference sets the field to the rotation's own rotational
+        steps deform after the rotation without eroding it (PORTING.md item 7,
+        entry 17). The reference sets the field to the rotation's own rotational
         field instead, whose flow is 1.6 degrees off at 150 degrees and which
         every later smoothing shrinks.
         """
@@ -1587,7 +1445,7 @@ class EndpointWarp:
     the rotation after the flow where ``lh_rigid_after`` / ``rh_rigid_after``
     is set, as for an inverted warp (:attr:`StationaryWarp.rigid_after`). The
     rotation is the identity unless the registration began with
-    ``init_rotation=True`` (module docstring, item 17); a file written before
+    ``init_rotation=True`` (PORTING.md item 7, entry 17); a file written before
     the rigid part, or its order, was kept loads with identities, rotation first.
     ``grid_digest`` names the grids the warp was estimated on
     (:func:`sbci.alignment.grid_digest`), which :func:`sbci.migrate_warp` checks
@@ -1658,12 +1516,12 @@ class ConSEAL:
         ``delta * step_clamp`` radians), and Laplacian smoothing of the
         velocity field. Left out, they are the paper's -- 0.1, 1000, 1e-6, no
         clamp and no smoothing; the public code's, 0.05, 100, 1e-4, 0.2 and
-        5%, are the ``PUBLIC_*`` constants (module docstring, item 8).
+        5%, are the ``PUBLIC_*`` constants (PORTING.md item 7, entry 8).
     area_weighted
         Weight the cost and its gradient with the Voronoi areas, as the
         paper's integral does, in units of their mean, so that the threshold
         means what it does for the plain sum. Off by default to match the
-        reference (item 5).
+        reference (PORTING.md item 7, entry 5).
     relative_threshold
         A cap on ``threshold``, as a share of the cost a registration starts
         from: the descent stops when a step lowers the cost by less than
@@ -1807,7 +1665,7 @@ class ConSEAL:
         normalized to unit norm first, and a subject within 1e-6 radians of
         the estimate is coincident with it: no direction, no weight. The
         reference's arithmetic lets the rounding of the starting subject's
-        norm pin the median to that subject (module docstring, item 15). With
+        norm pin the median to that subject (PORTING.md item 7, entry 15). With
         two subjects every point of the geodesic between them is a median, and
         the steps ended a fifth of the way from whichever subject rounding put
         nearer their mean; the template is their midpoint instead, the two
@@ -1843,7 +1701,7 @@ class ConSEAL:
             if verbose:
                 print("template: the midpoint of the two subjects")
             return _device.to_host(middle / xp.sqrt((middle**2).sum()))
-        coincident = 1e-6  # radians; subjects sit 0.2 to 0.5 apart (item 15)
+        coincident = 1e-6  # radians; subjects sit 0.2 to 0.5 apart (PORTING.md item 7, entry 15)
         # their mean, added in the order sum() adds them
         q_bar = qs[0].copy()
         for i in range(1, count):
@@ -2281,7 +2139,8 @@ class ConSEAL:
                 "density: is the kernel finite?"
             )
         # the fall that ends the descent: the threshold, or the share of the starting cost
-        # when that is smaller, since a small warp's whole cost is small (item 8)
+        # when that is smaller, since a small warp's whole cost is small (PORTING.md item 7,
+        # entry 8)
         threshold = self.threshold
         if self.relative_threshold:
             threshold = min(threshold, self.relative_threshold * costs[0])
@@ -2593,7 +2452,7 @@ def endpoints_align(
     sigma, kernel_degree
         Heat-kernel bandwidth and truncation degree: 0.0027, at which this
         kernel is as narrow as the paper's (the fork's 0.005 with its own
-        weights, module docstring item 8), and 30. The public code's is
+        weights, PORTING.md item 19), and 30. The public code's is
         ``PUBLIC_SIGMA``, 0.005. At 0.0027 the truncation shapes the kernel:
         the series cut at degree 30 turns negative at 12.5 degrees, so the
         cutoff (:meth:`HeatKernelBuilder.cutoff`) keeps 12.4 degrees, where
@@ -2609,7 +2468,7 @@ def endpoints_align(
         public code's (0.05, 100, 1e-4, 0.2, 0.05) are the ``PUBLIC_*`` constants.
         Before 7 October 2026 the public code's were the defaults; the
         paper's undo 93% to 97% of a known warp where they stopped at 52% to
-        75% (module docstring, item 8). A whole subject takes 50 to 490
+        75% (PORTING.md item 7, entry 8). A whole subject takes 50 to 490
         iterations onto a template or another subject, about 1.2 s each on a
         V100 and 5 to 8 s on eight cores of Longleaf's AMD EPYC nodes
         (PORTING.md item 36); ``max_iterations`` caps it.

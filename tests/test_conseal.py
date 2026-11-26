@@ -280,7 +280,7 @@ def test_bandwidth_cross_validation_is_an_exact_leave_one_out(grid):
     """Each streamline's own term is removed exactly, as leaving it out of the density does.
 
     The reference subtracts ``K(t_in, t_in) K(t_out, t_out)' / (M - 1)`` instead, without
-    the barycentric weights (module docstring, item 7).
+    the barycentric weights (PORTING.md item 7, entry 7).
     """
     connectome = EndpointConnectome.from_points(
         grid, grid, *synthetic(np.random.default_rng(11), n=60)
@@ -386,7 +386,7 @@ def test_the_fold_test_sees_an_inverted_mesh(grid):
 def test_a_refused_update_leaves_the_field_alone(grid, monkeypatch):
     """The flow of a velocity field cannot fold, so force the check to fire.
 
-    The reference keeps the refused displacement in the field (module docstring, item 3).
+    The reference keeps the refused displacement in the field (PORTING.md item 7, entry 3).
     """
     import sbci.conseal as conseal
 
@@ -821,7 +821,7 @@ def test_a_half_turn_rotation_is_not_mistaken_for_the_identity(grid):
     """A half turn, whose skew part vanishes, is held as exactly as any other rotation.
 
     The reference read the axis off that skew part to hold the rotation as a velocity field
-    (module docstring, item 17), so a half turn moved almost nothing.
+    (PORTING.md item 7, entry 17), so a half turn moved almost nothing.
     """
     half_turn = np.diag([-1.0, -1.0, 1.0])
     expected = grid.vertices @ half_turn.T
@@ -833,7 +833,7 @@ def test_a_half_turn_rotation_is_not_mistaken_for_the_identity(grid):
 def test_the_chain_rule_is_zero_where_the_density_was_clamped(grid, connectome):
     """Where F went negative and was clamped, sqrt(max(F, 0)) has derivative zero.
 
-    The reference divides the nonzero dF there by 2e-15 (module docstring, item 13). The
+    The reference divides the nonzero dF there by 2e-15 (PORTING.md item 7, entry 13). The
     kernel has no negative entry inside its cutoff; an endpoint just outside its triangle
     has a slightly negative barycentric weight (to -0.0075 here), so 16 entries of the
     adjacency are negative (to -2.4e-7), and at bandwidth 0.005 and degree 30 F goes
@@ -1241,7 +1241,7 @@ def test_save_returns_the_path_it_wrote(grid, tmp_path):
     np.testing.assert_array_equal(loaded.lh_jacobian, exported.lh_jacobian)
 
 
-# --- rigid rotations, held outside the velocity field (module docstring, item 17) ---
+# --- rigid rotations, held outside the velocity field (PORTING.md item 7, entry 17) ---
 
 
 def degrees_off(points, expected):

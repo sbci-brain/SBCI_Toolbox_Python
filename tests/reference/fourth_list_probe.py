@@ -6,7 +6,7 @@
 1. ConSEAL's smoothing against the reference's (``reference_conseal.py``),
    within 10 degrees of the coordinate equator, for rotations about three
    axes, after one and 100 smoothings, with the reference's cotangent layout
-   (item 12 of the ConSEAL docstring) separated from the frames (item 16).
+   (PORTING.md item 7, entry 12) separated from the frames (entry 16).
 2. ``StationaryWarp.invert`` with a rigid part: how far a double inversion
    moves the velocity field, by the interpolated inverse this replaced
    (reimplemented here) and by the exact one, on ico4 and on ico3.
