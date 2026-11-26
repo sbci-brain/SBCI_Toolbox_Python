@@ -1,18 +1,20 @@
 """A worked tour of everything the package can currently do, on a released subject.
 
-Run on Longleaf with the environment active:
+Run with the package's environment active:
 
-    module load python/3.12.4
-    source /work/users/x/y/xya/sbci-venv/bin/activate
-    python ~/sbci/scripts/tour.py
+    SBCI_HCP_DIR=hcp-ya python scripts/tour.py [SUBJECT]
 
-The subject is sub-100307 of the HCP Young Adult example cohort, as
-``sbci download hcp-ya`` writes it (D below is the lab's copy; point it at
-yours), with its FC from ``tools/build_hcp_fc.py``; without an FC file the
-steps that need one say so and are skipped.
+The subject is sub-100307 of the HCP Young Adult example cohort, or SUBJECT, as
+``sbci download hcp-ya`` writes it into the folder ``SBCI_HCP_DIR`` names (``hcp-ya``
+in the current folder when it is unset), with its FC beside it; without an FC file
+the steps that need one say so and are skipped. The figure is written into the
+current folder. The kernel maths read the SBCI_Toolkit's Laplace-Beltrami basis
+where ``find_basis()`` finds it (``sbci basis`` fetches it once), and say so and skip
+without it.
 """
 
 import os
+import sys
 
 import matplotlib
 
@@ -24,8 +26,15 @@ import sbci
 if __name__ != "__main__":  # a program read top to bottom; imported, it would run
     raise ImportError(f"{__file__} is a program: run it, do not import it")
 
-D = "/work/users/x/y/xya/hcp-ya/data"
-SUBJECT = "sub-100307"
+D = os.environ.get("SBCI_HCP_DIR") or "hcp-ya"  # the folder sbci download hcp-ya wrote
+SUBJECT = sys.argv[1] if len(sys.argv) > 1 else "sub-100307"
+SUBJECT = SUBJECT if SUBJECT.startswith("sub-") else f"sub-{SUBJECT}"
+if not os.path.isfile(f"{D}/{SUBJECT}_sc.h5"):
+    raise SystemExit(
+        f"{D}/{SUBJECT}_sc.h5 is missing: `sbci download hcp-ya --subject "
+        f"{SUBJECT.removeprefix('sub-')} --out {D}` fetches it, the HCP's terms accepted at its "
+        "prompt, or SBCI_HCP_DIR names the folder that holds it"
+    )
 
 
 def heading(text):
@@ -104,7 +113,7 @@ from sbci import load_surface
 surface = load_surface("sphere")
 print(f"  load_surface('sphere') -> {surface.n_vertices} vertices, {len(surface.faces):,} faces")
 figure = sc.plot(profile, title="seed profile of vertex 1234")
-out = "/work/users/x/y/xya/sbci-figures/tour_seed.png"
+out = "tour_seed.png"  # in the current folder
 figure.savefig(out, dpi=100)
 matplotlib.pyplot.close(figure)
 print(f"  sc.plot(map) -> matplotlib figure, saved to {out}")
@@ -149,11 +158,17 @@ if sc.has_endpoints:
     print(f"  {sc.endpoints.n_streamlines:,} endpoints, max |difference| {gap:.3g}")
 
 heading("10. THE KERNEL MATHS, USABLE DIRECTLY")
-from sbci.smoothing import kappa_candidates, load_eigenpairs
+from sbci.smoothing import find_basis, kappa_candidates, load_eigenpairs
 
-REF = "/work/users/x/y/xya/sbci-reference/SBCI_Toolkit/concon_estimate"
-lam, U = load_eigenpairs(f"{REF}/EV_LBO_ds_ico4_L.mat", "L")
-print(f"  load_eigenpairs(...)  -> {lam.size} eigenvalues, U {U.shape}")
-print(f"  kappa_candidates(lam) -> {np.array2string(kappa_candidates(lam)[:4], precision=3)} ...")
+# The SBCI_Toolkit's basis, which USAGE's section reads, where find_basis() finds it:
+# $SBCI_LBO_DIR, $SBCI_TOOLKIT/concon_estimate, ~/.cache/sbci/lbo or ~/.sbci/lbo.
+REF = find_basis()
+if REF is None:
+    print("  the SBCI_Toolkit's Laplace-Beltrami basis is not here: `sbci basis` fetches it once")
+else:
+    lam, U = load_eigenpairs(f"{REF}/EV_LBO_ds_ico4_L.mat", "L")
+    print(f"  load_eigenpairs(...)  -> {lam.size} eigenvalues, U {U.shape}")
+    candidates = np.array2string(kappa_candidates(lam)[:4], precision=3)
+    print(f"  kappa_candidates(lam) -> {candidates} ...")
 print("  diffusion_kernel / matern_kernel / smooth_endpoints work directly;")
 print("  cc.smooth() runs on any file that carries endpoints (kernel='shk' by default).")

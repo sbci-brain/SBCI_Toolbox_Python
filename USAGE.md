@@ -1,9 +1,10 @@
 # Using the package
 
-Everything below is live. `scripts/tour.py` runs the single-subject sections,
-*Loading* through *The kernel maths*, except *Exporting maps and tables*, and
-prints the output quoted there (the Desikan-level coupling comes from
-`tests/reference/eleventh_list_probe.py`); the
+Everything below is live. `SBCI_HCP_DIR=hcp-ya python scripts/tour.py` runs
+the single-subject sections, *Loading* through *The kernel maths*, except
+*Exporting maps and tables*, and prints the output quoted there (the
+Desikan-level coupling comes from `SBCI_HCP_DIR=hcp-ya python
+tests/reference/eleventh_list_probe.py`); the
 cohort sections quote batch jobs whose output PORTING.md records, and the
 notebooks in `notebooks/`, saved with their outputs, hold the paper's three
 worked examples and the test-retest and prediction analyses, whose findings

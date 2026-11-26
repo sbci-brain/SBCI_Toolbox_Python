@@ -1,11 +1,16 @@
 """Cortical surface plotting, five worked examples, on a released subject.
 
-module load python/3.12.4
-source /work/users/x/y/xya/sbci-venv/bin/activate
-python ~/sbci/scripts/plot_examples.py
+    SBCI_HCP_DIR=hcp-ya python scripts/plot_examples.py [SUBJECT]
+
+The subject is sub-100307, or SUBJECT, as ``sbci download hcp-ya`` writes it into the
+folder ``SBCI_HCP_DIR`` names (``hcp-ya`` in the current folder when it is unset). The
+figures go into ``sbci-figures`` in the current folder.
 """
 
 # Agg must be selected BEFORE pyplot is imported: a compute node has no display.
+import os
+import sys
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -17,10 +22,19 @@ from sbci import ContinuousConnectome, load_atlas
 if __name__ != "__main__":  # a program read top to bottom; imported, it would run
     raise ImportError(f"{__file__} is a program: run it, do not import it")
 
-DATA = "/work/users/x/y/xya/hcp-ya/data"  # sbci download hcp-ya, the lab's copy
-OUT = "/work/users/x/y/xya/sbci-figures"
+DATA = os.environ.get("SBCI_HCP_DIR") or "hcp-ya"  # the folder sbci download hcp-ya wrote
+SUBJECT = sys.argv[1] if len(sys.argv) > 1 else "sub-100307"
+SUBJECT = SUBJECT if SUBJECT.startswith("sub-") else f"sub-{SUBJECT}"
+if not os.path.isfile(f"{DATA}/{SUBJECT}_sc.h5"):
+    raise SystemExit(
+        f"{DATA}/{SUBJECT}_sc.h5 is missing: `sbci download hcp-ya --subject "
+        f"{SUBJECT.removeprefix('sub-')} --out {DATA}` fetches it, the HCP's terms accepted at its "
+        "prompt, or SBCI_HCP_DIR names the folder that holds it"
+    )
+OUT = "sbci-figures"  # in the current folder
+os.makedirs(OUT, exist_ok=True)
 
-sc = ContinuousConnectome.load(f"{DATA}/sub-100307_sc.h5")
+sc = ContinuousConnectome.load(f"{DATA}/{SUBJECT}_sc.h5")
 
 
 # --------------------------------------------------------------- 1. simplest

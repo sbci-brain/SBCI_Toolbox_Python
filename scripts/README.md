@@ -11,8 +11,8 @@ batch job, not on a login node.
 | --- | --- |
 | `setup_longleaf.sh` | creates (or recreates) the development environment on `/work` |
 | `test.sbatch` | runs the test suite as a SLURM job |
-| `tour.py` | a worked tour of the single-subject sections of USAGE.md, *Loading* through *The kernel maths* except *Exporting maps and tables*, on the tutorial subject, printing the output they quote |
-| `plot_examples.py` | five worked surface figures |
+| `tour.py` | a worked tour of the single-subject sections of USAGE.md, *Loading* through *The kernel maths* except *Exporting maps and tables*, on the tutorial subject, printing the output they quote; `SBCI_HCP_DIR=hcp-ya python scripts/tour.py [SUBJECT]`, the figure into the current folder |
+| `plot_examples.py` | five worked surface figures of the tutorial subject (or SUBJECT, its argument) from the download folder `SBCI_HCP_DIR` names, into `sbci-figures/` in the current folder |
 | `write_exchange_file.py` | writes the exchange `.dconn.nii` for the tutorial subject and verifies it end to end |
 | `plot_exchange_file.py` | draws the exchange file itself, reading everything back from the `.dconn` |
 | `audit_api.py` | runs every method in the README's capabilities table on the released young adults, in order, 22 checks (a batch job) |
