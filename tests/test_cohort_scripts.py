@@ -2,7 +2,8 @@
 
 ``scripts/check_hcp_ya.py`` gives each subject its own sex; ``scripts/prediction_data.py``
 draws its sample only from subjects with an SC file; ``scripts/make_cohort_tables.py``
-builds the cohort's four tables from HCP-like exports, printing counts only. Every id here
+builds the cohort's four tables from HCP-like exports, printing counts only; and
+``scripts/reliability_data.py draw`` draws the reliability sample with a seed. Every id here
 is made up; no HCP data is read.
 """
 
@@ -227,3 +228,50 @@ def test_a_table_without_the_hcps_columns_is_refused(root, tmp_path):
     other.write_text("Subject,Sex\nS01,F\n")
     with pytest.raises(SystemExit, match="no column Gender, Age, PMAT24_A_CR"):
         tables.main(["--root", str(root), "--unrestricted", str(other)])
+
+
+def test_the_reliability_draw_is_seeded_and_keeps_the_basis_out_of_split_families(
+    root, monkeypatch, capsys
+):
+    import reliability_data as data
+
+    import sbci.io
+
+    candidates = [f"sub-D{k:03d}" for k in range(130)]  # made-up ids
+    for subject in candidates:
+        (root / "full" / "data" / f"{subject}_sc.h5").write_bytes(b"")
+    (root / "fc" / "data").mkdir(parents=True)
+    for subject in candidates:
+        (root / "fc" / "data" / f"{subject}_fc.h5").write_bytes(b"")
+    runs = {f"sub-D{k:03d}": list(RUNS if k % 10 else RUNS[:3]) for k in range(130)}
+
+    def header(path):
+        return {"metadata": {"fc_runs": runs[Path(path).name.removesuffix("_fc.h5")]}}
+
+    monkeypatch.setattr(sbci.io, "read_header", header)
+    (root / "restricted").mkdir()
+    with open(root / "restricted" / "families.csv", "w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["subject", "group"])
+        for k, subject in enumerate(candidates):
+            writer.writerow([subject, f"f{k // 2}"])  # pairs of siblings
+    monkeypatch.setattr(data, "ROOT", root)
+    monkeypatch.setattr(data, "SC", root / "full" / "data")
+    data.draw(seed=7)
+    manifest = root / "reliability" / "manifest.csv"
+    first = manifest.read_text().splitlines()
+    assert first[0] == "subject" and len(first) == 101 and len(set(first[1:])) == 100
+    assert all(runs[s] == list(RUNS) for s in first[1:])  # all four runs, every one
+    family = {s: f"f{k // 2}" for k, s in enumerate(candidates)}
+    split = {family[s] for s in first[1:31]}
+    assert not split & {family[s] for s in first[31:61]}  # the basis: other families
+    assert data.sample() == first[1:31] and data.others() == first[31:61]  # what split reads
+    printed = capsys.readouterr().out
+    assert "D0" not in printed and "f1" not in printed  # counts only
+    assert "13 more have fewer runs" in printed and "0 share a family" in printed
+    with pytest.raises(SystemExit, match="--force replaces it"):
+        data.draw(seed=7)
+    data.draw(seed=7, force=True)
+    assert manifest.read_text().splitlines() == first  # the seed fixes the draw
+    data.draw(seed=8, force=True)
+    assert manifest.read_text().splitlines() != first
