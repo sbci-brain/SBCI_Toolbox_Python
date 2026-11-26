@@ -74,7 +74,8 @@ python scripts/check_hcp_ya.py --out hcp-ya --accept-terms          # all eleven
 ```
 
 The first is the acceptance criterion, which CI's `five-minute-start` job
-also runs from a blank environment on every push. The second downloads the
+also runs from a blank environment on every push to main and every pull
+request from the repository's own branches, never for a fork. The second downloads the
 cohort as a user would, checks every file against its digest, and runs
 parcellation, seeds, smoothing, a surface figure, ENCORE, ConSEAL,
 `migrate_warp`, `reduce` and `local_test` on it, stopping at the first check

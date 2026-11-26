@@ -1,10 +1,12 @@
-"""What the package says about installing itself, and what ships with it.
+"""What the package says about installing itself, and how CI checks it.
 
 The install advice of every message names the repository, since the package is not on
-PyPI; the bundled atlases carry their provenance; CI's minimum-versions job pins exactly the
-minimums pyproject.toml declares.
+PyPI; every command's help says what it does; CI's minimum-versions job pins exactly the
+minimums pyproject.toml declares, and its download, which accepts the HCP's terms as a
+script does, runs in the repository alone, never for a fork.
 """
 
+import ast
 import re
 import sys
 from pathlib import Path
@@ -92,3 +94,58 @@ def test_each_command_says_what_it_does(command, words, capsys):
     shown = " ".join(capsys.readouterr().out.split())
     for word in words:
         assert word in shown
+
+
+# --- CI (A6-18) -----------------------------------------------------------------------------
+
+
+def _requirements(*keys):
+    """The requirement strings pyproject.toml lists under ``keys``.
+
+    Read as the Python literals the arrays are, comments set aside, so the test runs on
+    Python 3.10 too, which has no tomllib and which CI runs.
+    """
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    found = []
+    for key in keys:
+        array = re.search(rf"^{key} = (\[[^\]]*\])", text, re.MULTILINE)
+        found += ast.literal_eval(re.sub(r"#[^\n]*", "", array.group(1)))
+    return found
+
+
+def test_the_minimum_versions_ci_installs_are_the_declared_minimums():
+    """The declared minimums were never installed; CI's pins must be exactly them."""
+    if not (ROOT / ".github").is_dir():
+        pytest.skip("no .github/ beside the tests (an sdist)")
+    pins_file = ROOT / ".github" / "minimum-versions.txt"
+    declared = {}
+    for requirement in _requirements("dependencies", "plotting", "test"):
+        name, minimum = re.fullmatch(r"([A-Za-z0-9_.-]+)>=([0-9.]+)", requirement).groups()
+        declared[name.lower()] = minimum
+    pins = {}
+    for line in pins_file.read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line:
+            name, version = line.split("==")
+            pins[name.strip().lower()] = version.strip()
+    assert pins == declared and len(pins) == 9
+    workflow = (ROOT / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+    assert "-c .github/minimum-versions.txt" in workflow
+
+
+def test_ci_downloads_with_the_terms_accepted_in_this_repository_alone():
+    """A fork's pull request, and a fork's own workflows, ran the download with --accept-terms."""
+    if not (ROOT / ".github").is_dir():
+        pytest.skip("no .github/ beside the tests (an sdist)")
+    path = ROOT / ".github" / "workflows" / "tests.yml"
+    jobs = re.split(r"^  (?=[a-z][a-z-]*:\n)", path.read_text(encoding="utf-8"), flags=re.M)
+    downloading = [job for job in jobs if "SBCI_DOWNLOAD" in job or "--accept-terms" in job]
+    assert len(downloading) == 1 and downloading[0].startswith("five-minute-start:")
+    condition = downloading[0].split("\n    if: >-\n", 1)[1].split("runs-on:")[0]
+    condition = " ".join(condition.split())
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    home = re.search(r'^Homepage = "https://github.com/([^"]+)"', pyproject, re.MULTILINE)
+    assert condition == (
+        f"github.repository == '{home.group(1)}' && (github.event_name != 'pull_request' || "
+        "github.event.pull_request.head.repo.full_name == github.repository)"
+    )

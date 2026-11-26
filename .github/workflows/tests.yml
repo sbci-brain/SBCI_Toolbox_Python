@@ -21,6 +21,10 @@ jobs:
       matrix:
         os: [ubuntu-24.04, macos-latest]
         python-version: ["3.10", "3.13"]
+        include:
+          # a version between, which pyproject.toml declares too: 3.11 here, 3.12 below
+          - os: ubuntu-24.04
+            python-version: "3.11"
 
     steps:
       - uses: actions/checkout@v7
@@ -79,8 +83,16 @@ jobs:
     # The acceptance criterion on a machine none of us configured: a blank
     # environment installs the wheel with the plotting extra, runs the brief's
     # `sbci download hcp-ya --subject 100307` against UNC Dataverse, with
-    # --accept-terms as any script passes it, and runs the brief's remaining
-    # lines on the file it leaves.
+    # --accept-terms as a script the repository's maintainers authorized passes
+    # it, and runs the brief's remaining lines on the file it leaves. So it runs
+    # in this repository alone, on its pushes and its own branches' pull
+    # requests: never for a fork's pull request, whose author has accepted
+    # nothing and whose code would run with the acceptance, and never in a fork,
+    # whose owner has accepted nothing by enabling its workflows.
+    if: >-
+      github.repository == 'sbci-brain/SBCI_Toolbox_Python' &&
+      (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -95,6 +107,25 @@ jobs:
         env:
           SBCI_DOWNLOAD: "1"
         run: python -m pytest -v -p no:cacheprovider tests/test_five_minute_start.py
+
+  minimum-versions:
+    # The oldest Python and the oldest dependencies pyproject.toml declares, each
+    # pinned by .github/minimum-versions.txt (tests/test_packaging.py keeps the pins
+    # equal to the declared minimums); what they pull in comes as pip resolves it.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.10"
+      - name: Install the declared minimums
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -c .github/minimum-versions.txt -e '.[plotting,test]'
+          python -m pip freeze | grep -i -E '^(numpy|scipy|nibabel|h5py|nilearn|matplotlib|pytest|pytest-cov|statsmodels)=='
+      - name: Test
+        run: python -m pytest -q -p no:cacheprovider
 
   lint:
     runs-on: ubuntu-24.04

@@ -158,11 +158,13 @@ examples marked `+SKIP`, and one is the slow planted-answer test,
 render one, so the two PyVista tests in `tests/test_render.py` skip there as
 well: 76.
 
-CI runs the suite on Linux and macOS, Python 3.10 and 3.13; builds the wheel
-and installs it in a blank environment; runs the brief's acceptance lines and
-the quick start's smoothing on sub-100307, downloaded from UNC Dataverse;
-and runs the rendering tests and the slow planted-answer test under a virtual
-display. On Longleaf,
+CI runs the suite on Linux and macOS, Python 3.10 and 3.13, and on Linux with
+Python 3.11 and with the oldest dependency versions `pyproject.toml` declares;
+builds the wheel and installs it in a blank environment; runs the rendering
+tests and the slow planted-answer test under a virtual display; and, in this
+repository alone, on pushes to main and on pull requests from its own
+branches, never a fork's, runs the brief's acceptance lines and the quick
+start's smoothing on sub-100307, downloaded from UNC Dataverse. On Longleaf,
 `sbatch scripts/test.sbatch` runs the suite as a batch job, and
 `SBCI_HCP_DIR=hcp-ya sbatch --export=ALL scripts/test.sbatch` adds the tests
 on the released subject. [VERIFICATION.md](VERIFICATION.md) lists what each
