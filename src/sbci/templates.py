@@ -40,6 +40,7 @@ takes a registration.
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass
 from functools import lru_cache
 from importlib import resources
@@ -374,8 +375,9 @@ def migrate_warp(warp, to: str = "fs_LR_32k", grid_rotations=None) -> TemplateWa
         whose hemispheres are not 2562 images each is refused, and so is one
         whose ``grid_digest`` names another grid
         (:func:`sbci.alignment.grid_digest`), such as an icosphere of as many
-        vertices elsewhere, which migrated without a word. A warp without a
-        digest, as a file written before it was kept, is taken on its size.
+        vertices elsewhere. A warp without a digest, as a file written before
+        it was kept or a warp built by hand, is taken on its size with a
+        warning, since nothing then says which grid or frame it is in.
     to
         ``"fs_LR_32k"`` (HCP's sphere, where MSMAll-aligned data live) or
         ``"fsaverage"`` (FreeSurfer's standard sphere at full resolution,
@@ -409,6 +411,18 @@ def migrate_warp(warp, to: str = "fs_LR_32k", grid_rotations=None) -> TemplateWa
             "sphere turned by a rotation the warp does not record (its grid_digest is "
             f"{str(digest)[:12]}..., the sphere's {bundled_grid_digest()[:12]}...): "
             "migrate_warp carries warps of the bundled sphere only"
+        )
+    if digest is None:
+        warnings.warn(
+            "the warp carries no grid_digest, so nothing checks which grid it was estimated "
+            "on or in what frame: it is taken as a warp of the bundled ico4 sphere, turned "
+            "by its own rotations or grid_rotations= (none, if neither is given). A warp of "
+            "align()'s grid, which is turned 17 degrees off the poles, lands some 15 degrees "
+            "off on median without them. A warp from sbci.align or sbci.endpoints_align, or "
+            "read back from a file they wrote, carries its digest; for a warp built by hand on the "
+            "bundled sphere, set grid_digest=sbci.alignment.bundled_grid_digest() once its "
+            "rotations are right",
+            stacklevel=2,
         )
     sphere = load_surface("sphere")
     chains = chain_to(to)

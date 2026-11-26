@@ -1624,7 +1624,9 @@ Three things to know:
   within 2e-6 degrees. ENCORE works on a copy of
   the grid rotated clear of the poles, and each warp carries that rotation
   (`warp.lh_rotation`, `warp.rh_rotation`, saved with it), so a reloaded warp
-  migrates the same way as a fresh one; `grid_rotations=` overrides it.
+  migrates the same way as a fresh one; `grid_rotations=` overrides it. A
+  warp without `grid_digest`, built by hand or read from an older file,
+  migrates with a warning, since nothing then says which grid or frame it is in.
   Until October 2026 the rotation lived only in `Alignment.grid_rotations`,
   and a warp reloaded from disk was migrated as if unrotated, 14 degrees off.
 

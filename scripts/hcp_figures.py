@@ -441,7 +441,7 @@ def migration_power(out: Path, subject, experiment: dict, anatomy: Path) -> None
     """
     from types import SimpleNamespace
 
-    from sbci.alignment import MeshQuery, Warp, normalize_rows
+    from sbci.alignment import MeshQuery, Warp, bundled_grid_digest, normalize_rows
     from sbci.atlas import cortex_mask
     from sbci.plotting import sulcal_depth
     from sbci.templates import migrate_warp, template_mesh
@@ -471,15 +471,23 @@ def migration_power(out: Path, subject, experiment: dict, anatomy: Path) -> None
         flush=True,
     )
 
-    # The warps on fsaverage: the known warp, its inverse, and ENCORE's.
+    # The warps on fsaverage: the known warp, its inverse, and ENCORE's. All three are warps
+    # of the bundled sphere, so they carry its digest and migrate_warp has nothing to warn of.
     t = time.time()
+    bundled = bundled_grid_digest()
     to_fs = lambda lh, rh, **kw: migrate_warp(  # noqa: E731
-        SimpleNamespace(lh_vertices=lh, rh_vertices=rh), to="fsaverage", **kw
+        SimpleNamespace(lh_vertices=lh, rh_vertices=rh, grid_digest=bundled), to="fsaverage", **kw
     )
     true_fs = to_fs(lh_true.vertices, rh_true.vertices)
     inverse_fs = to_fs(lh_true.copy().invert().vertices, rh_true.copy().invert().vertices)
     encore_fs = migrate_warp(
-        Warp(lh_warp.vertices, lh_warp.jacobian, rh_warp.vertices, rh_warp.jacobian),
+        Warp(
+            lh_warp.vertices,
+            lh_warp.jacobian,
+            rh_warp.vertices,
+            rh_warp.jacobian,
+            grid_digest=bundled,
+        ),
         to="fsaverage",
         grid_rotations=rotations,
     )

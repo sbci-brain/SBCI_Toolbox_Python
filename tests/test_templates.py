@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 import sbci
-from sbci.alignment import Warp, normalize_rows
+from sbci.alignment import Warp, bundled_grid_digest, normalize_rows
 from sbci.templates import (
     SphereMap,
     TemplateWarp,
@@ -55,6 +55,18 @@ def _assert_round_trip(points, back):
     assert np.mean(error < ROUNDING_DEGREES) > 0.99
 
 
+def _bundled(lh_vertices, lh_jacobian, rh_vertices, rh_jacobian, **frame) -> Warp:
+    """A warp of the bundled sphere built here, named as such so migrate_warp does not warn."""
+    return Warp(
+        lh_vertices,
+        lh_jacobian,
+        rh_vertices,
+        rh_jacobian,
+        grid_digest=bundled_grid_digest(),
+        **frame,
+    )
+
+
 def test_grid_to_fsaverage_inverts_and_is_exact_at_vertices():
     left, _ = grid_to_fsaverage()
     assert left.source.shape == (HALF, 3)
@@ -80,7 +92,7 @@ def test_the_whole_chain_to_fslr_inverts():
 def test_an_identity_warp_migrates_to_the_identity():
     sphere = sbci.load_surface("sphere")
     vertices = np.asarray(sphere.vertices, dtype=np.float64)
-    warp = Warp(
+    warp = _bundled(
         lh_vertices=normalize_rows(vertices[:HALF]),
         lh_jacobian=np.ones(HALF),
         rh_vertices=normalize_rows(vertices[HALF:]),
@@ -111,7 +123,7 @@ def test_a_migrated_warp_carries_its_jacobian_to_the_template():
     ratio = voronoi_areas(images, left.faces) / voronoi_areas(base, left.faces)
     assert ratio.min() < 0.8 and ratio.max() > 1.2  # it shrinks and it stretches
     whole = normalize_rows(np.asarray(sphere.vertices, dtype=np.float64))
-    moved = migrate_warp(Warp(images, ratio, whole[HALF:], np.ones(HALF)), to="fs_LR_32k")
+    moved = migrate_warp(_bundled(images, ratio, whole[HALF:], np.ones(HALF)), to="fs_LR_32k")
     (target, _), _ = template_mesh("fs_LR_32k")
     chain, _ = chain_to("fs_LR_32k")
     weights, indices = MeshQuery(base, left.faces).query(chain.inverse(target))
@@ -126,7 +138,7 @@ def test_a_rotation_migrates_to_its_conjugate():
     rotation = Rotation.from_rotvec(np.radians(3.0) * np.array([0.0, 0.0, 1.0])).as_matrix()
     sphere = sbci.load_surface("sphere")
     vertices = normalize_rows(np.asarray(sphere.vertices, dtype=np.float64))
-    warp = Warp(
+    warp = _bundled(
         lh_vertices=vertices[:HALF] @ rotation.T,
         lh_jacobian=np.ones(HALF),
         rh_vertices=vertices[HALF:] @ rotation.T,
@@ -148,7 +160,7 @@ def test_a_rotation_migrates_to_its_conjugate():
 def test_migrated_warp_round_trips_and_saves(tmp_path):
     sphere = sbci.load_surface("sphere")
     vertices = normalize_rows(np.asarray(sphere.vertices, dtype=np.float64))
-    warp = Warp(
+    warp = _bundled(
         lh_vertices=vertices[:HALF],
         lh_jacobian=np.ones(HALF),
         rh_vertices=vertices[HALF:],
@@ -182,7 +194,7 @@ def test_a_reloaded_warp_migrates_with_its_own_rotations(tmp_path):
     lh_rotation, rh_rotation = pole_rotation(vertices[:HALF]), pole_rotation(vertices[HALF:])
     assert not np.allclose(lh_rotation, np.eye(3))
     # the identity warp of the rotated grids, as align() returns it
-    warp = Warp(
+    warp = _bundled(
         lh_vertices=vertices[:HALF] @ lh_rotation.T,
         lh_jacobian=np.ones(HALF),
         rh_vertices=vertices[HALF:] @ rh_rotation.T,
@@ -360,12 +372,13 @@ def test_a_warp_of_another_grid_of_as_many_vertices_is_refused():
     bundled = normalize_rows(np.asarray(sphere.vertices, dtype=np.float64))
     warp = Warp(bundled[:HALF], np.ones(HALF), bundled[HALF:], np.ones(HALF))
     warp.grid_digest = bundled_grid_digest()
-    unnamed = migrate_warp(Warp(bundled[:HALF], np.ones(HALF), bundled[HALF:], np.ones(HALF)))
+    with pytest.warns(UserWarning, match="no grid_digest"):
+        unnamed = migrate_warp(Warp(bundled[:HALF], np.ones(HALF), bundled[HALF:], np.ones(HALF)))
     np.testing.assert_array_equal(migrate_warp(warp).lh_vertices, unnamed.lh_vertices)
 
 
 def test_a_warp_file_written_before_the_digest_migrates_on_its_size(tmp_path):
-    """A file without ``grid_digest`` loads with ``None``, and only its size is checked."""
+    """A file without ``grid_digest`` loads with ``None``; its size is checked, and it warns."""
     sphere = sbci.load_surface("sphere")
     vertices = normalize_rows(np.asarray(sphere.vertices, dtype=np.float64))
     path = tmp_path / "sub-older_warp.npz"
@@ -381,7 +394,8 @@ def test_a_warp_file_written_before_the_digest_migrates_on_its_size(tmp_path):
     )
     older = Warp.load(path)
     assert older.grid_digest is None
-    moved = migrate_warp(older, to="fs_LR_32k")
+    with pytest.warns(UserWarning, match="no grid_digest"):
+        moved = migrate_warp(older, to="fs_LR_32k")
     (left_vertices, _), _ = template_mesh("fs_LR_32k")
     assert _degrees(moved.lh_vertices, left_vertices).max() < IDENTITY_DEGREES
 
@@ -426,6 +440,46 @@ def test_each_grid_vertex_is_the_fsaverage_vertex_of_its_own_number():
         vertices = np.asarray(data["vertices"])
     np.testing.assert_array_equal(index, np.tile(np.arange(2562), 2))
     np.testing.assert_allclose(np.linalg.norm(vertices, axis=1), 1.0, atol=1e-12)
+
+
+def test_a_warp_without_a_digest_is_migrated_with_a_warning():
+    """Nothing tells which frame such a warp is in, so migrate_warp says so.
+
+    One of align's grid, turned 17 degrees off the poles, given without its turn lands a
+    median 15 degrees from where it belongs (14.8), as the warning says; it was migrated
+    silently.
+    """
+    import warnings
+
+    from sbci.alignment import pole_rotation
+
+    sphere = sbci.load_surface("sphere")
+    vertices = normalize_rows(np.asarray(sphere.vertices, dtype=np.float64))
+    turns = pole_rotation(vertices[:HALF]), pole_rotation(vertices[HALF:])
+    turned = Warp(  # align's identity warp, its rotations left out
+        vertices[:HALF] @ turns[0].T, np.ones(HALF), vertices[HALF:] @ turns[1].T, np.ones(HALF)
+    )
+    with pytest.warns(UserWarning, match="some 15 degrees off on median") as caught:
+        moved = migrate_warp(turned, to="fs_LR_32k")
+    assert len(caught) == 1 and "bundled_grid_digest" in str(caught[0].message)
+    (left_vertices, _), (right_vertices, _) = template_mesh("fs_LR_32k")
+    off = np.r_[
+        _degrees(moved.lh_vertices, left_vertices), _degrees(moved.rh_vertices, right_vertices)
+    ]
+    assert abs(np.median(off) - 15) < 1  # as far off as it says
+    # with its rotations and a digest it lands on the template, and nothing is said
+    named = _bundled(
+        turned.lh_vertices,
+        turned.lh_jacobian,
+        turned.rh_vertices,
+        turned.rh_jacobian,
+        lh_rotation=turns[0],
+        rh_rotation=turns[1],
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        placed = migrate_warp(named, to="fs_LR_32k")
+    assert _degrees(placed.lh_vertices, left_vertices).max() < IDENTITY_DEGREES
 
 
 def test_the_template_spheres_are_on_the_unit_sphere():
