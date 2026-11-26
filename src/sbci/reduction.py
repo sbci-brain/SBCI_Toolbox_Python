@@ -377,8 +377,9 @@ class Reduction:
     """``(rank,)``; fraction of the cohort's norm captured up to component k.
 
     The norm is the square root of the sum of squares, as the reference
-    reports it, so square it for the share of the sum of squares that a PCA
-    calls variance explained: 0.26 of the norm is 7% of the sum of squares.
+    reports it, so square it, ``explained ** 2``, for the share of the sum of
+    squares that a PCA calls variance explained: 0.26 of the norm is 7% of
+    the sum of squares.
     The square is that share exactly under the plain inner product, where
     what the components remove is orthogonal to what they leave. Under the
     grid's area weights, which :func:`reduce` uses on ico4, the components
