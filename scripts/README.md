@@ -1,11 +1,13 @@
 # scripts
 
-Worked programs, meant to be read top to bottom as much as run. They were
+Worked programs, meant to be read top to bottom as much as run. Most were
 written for the lab's Longleaf cluster and carry its paths
 (`/work/users/x/y/xya/...`); change the constants at the top of each to run
-them elsewhere. Run them with the environment active (USAGE.md, *Setup on
-Longleaf*). Those that smooth, reduce or align on the full grid belong in a
-batch job, not on a login node.
+them elsewhere (`r8_benchmark.py` takes `prediction_data.py`'s). `tour.py` and
+`plot_examples.py` read the download from the folder `SBCI_HCP_DIR` names, and
+`make_cohort_tables.py` writes into the folder its `--root` names. Run them with
+the environment active (USAGE.md, *Setup on Longleaf*). Those that smooth, reduce
+or align on the full grid belong in a batch job, not on a login node.
 
 | Script | What it does |
 | --- | --- |
