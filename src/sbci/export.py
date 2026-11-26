@@ -26,6 +26,16 @@ for:
   hemisphere, its fsaverage4 index, whether it is cortex and, with
   ``atlas=``, its region in any bundled atlas.
 
+The grid's own numbering is fsaverage's and fsaverage5's: their first 2,562
+vertices a hemisphere are the grid's, in the grid's order. Grid vertex ``i``
+is vertex ``i`` of their ``lh`` surfaces, and grid vertex ``2562 + i`` vertex
+``i`` of ``rh``: the pipeline's ``mapping_avg_ico4.npz`` lists grid vertex
+``i`` as fsaverage vertex ``i`` (PORTING.md item 18), and nilearn's fsaverage5
+sphere puts its first 2,562 vertices a hemisphere on the grid's, in order, to
+float32 rounding (4e-6 degrees). A map on either surface takes those vertices'
+values to the grid, and a grid map is one on them at those vertices.
+fsaverage4 numbers the same vertices otherwise.
+
 Values on the medial wall, which carries no connectivity, are written as
 missing by default: ``NaN`` in the surface files, an empty cell in a table. A
 masked array's masked entries are missing too; an infinite value is refused
@@ -80,7 +90,9 @@ def fsaverage4_order() -> tuple[np.ndarray, np.ndarray]:
     independent ways, which agree at every vertex: by matching the inflated
     surfaces (one to one, within 0.21 mm, every triangle carried onto one of
     fsaverage4's) and through the grid's correspondence with full-resolution
-    fsaverage, whose first 2,562 vertices are fsaverage4's.
+    fsaverage, whose first 2,562 vertices a hemisphere are fsaverage4's in the
+    grid's order, as fsaverage5's first 2,562 are: the grid is numbered as
+    those two are, and needs no table to meet them (module notes).
 
     Examples
     --------

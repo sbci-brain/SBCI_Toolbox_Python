@@ -548,3 +548,37 @@ def test_two_writes_of_one_table_at_once_do_not_splice_their_rows(tmp_path):
     header, written = _read_table(path)
     assert header == ["writer", "row"] and written == [["first", str(k)] for k in range(1000)]
     assert sorted(p.name for p in tmp_path.iterdir()) == ["regions.csv"]
+
+
+# --- the review of 23 November 2026 (A1-14) ---------------------------------------------
+
+
+def test_the_grid_is_numbered_as_fsaverage5s_first_vertices():
+    """Stated nowhere: grid vertex i is vertex i of fsaverage5 (and fsaverage), a hemisphere each.
+
+    nilearn ships fsaverage5's sphere; the bundled ``fsaverage_sphere_ico4.npz`` holds the grid's
+    vertices on FreeSurfer's standard sphere, in grid order.
+    """
+    import os
+    from importlib import resources
+
+    nilearn = pytest.importorskip("nilearn")
+    folder = os.path.join(os.path.dirname(nilearn.__file__), "datasets", "data", "fsaverage5")
+    with np.load(resources.files("sbci.data.surfaces") / "fsaverage_sphere_ico4.npz") as data:
+        grid = np.asarray(data["vertices"], dtype=np.float64)
+    half = spec.N_VERTICES_PER_HEMI
+    for side, tag in enumerate(("left", "right")):
+        path = os.path.join(folder, f"sphere_{tag}.gii.gz")
+        if not os.path.exists(path):
+            pytest.skip("this nilearn does not ship fsaverage5's sphere")
+        fs5 = nib.load(path).darrays[0].data[:half].astype(np.float64)
+        ours = grid[side * half : (side + 1) * half]
+        cosine = np.einsum("ij,ij->i", fs5, ours) / (
+            np.linalg.norm(fs5, axis=1) * np.linalg.norm(ours, axis=1)
+        )
+        assert np.degrees(np.arccos(np.clip(cosine, -1, 1))).max() < 1e-4  # float32 rounding
+    import sbci.export as export
+
+    assert "The grid's own numbering is fsaverage's and fsaverage5's" in " ".join(
+        export.__doc__.split()
+    )
