@@ -15,7 +15,9 @@
 * optionally one or more tables of subjects, ``.csv`` or ``.tsv`` (or dicts of
   columns), with a ``subject`` or BIDS ``participant_id`` column. Ids match
   with or without the ``sub-`` prefix, so the HCP's ``Subject`` column of bare
-  numbers matches ``sub-100307``.
+  numbers matches ``sub-100307``, and a number matches a file's id that differs
+  from it in leading zeros alone, ``1`` and ``sub-01``, with a warning, when no
+  other id of that number, in the tables or the files, could be meant.
 
 It returns a :class:`LoadedCohort`: the subjects that have a usable file for
 every modality asked for and a value for every covariate required, whose files
@@ -147,6 +149,8 @@ MISMATCH = ("refuse", "exclude", "report")
 
 _EXTENSION = re.compile(r"\.(h5|hdf5)$", re.IGNORECASE)
 
+_DIGITS = re.compile(r"[0-9]+")
+
 
 class CohortError(SbciError, ValueError):
     """A cohort refused as a whole; :attr:`report` holds the rows built before it was."""
@@ -236,6 +240,48 @@ def parse_name(name: str) -> tuple[str, str | None, str] | None:
             return None
         entities[key] = value
     return "sub-" + "_".join(label), entities.get("ses"), modality
+
+
+def _unpadded(named, file_ids) -> dict[str, str]:
+    """A table's ids that are a file's id but for leading zeros: ``{id: the file's id}``.
+
+    A spreadsheet's column of numbers gives ``sub-1`` where a BIDS folder holds
+    ``sub-01``. An id of digits with no file of its own is read as the one file
+    id of the same number, and only when that number names one id in the tables
+    and one among the files: beside ``sub-07`` and ``sub-007`` a table's ``7``
+    could mean either, and a table listing ``7`` and ``07`` names two subjects
+    whose padding alone tells them apart, so neither is matched across zeros.
+    """
+
+    def by_number(ids) -> dict[int, list[str]]:
+        numbered: dict[int, list[str]] = {}
+        for subject in ids:
+            if _DIGITS.fullmatch(subject[4:]):
+                numbered.setdefault(int(subject[4:]), []).append(subject)
+        return numbered
+
+    in_tables, in_files = by_number(named), by_number(file_ids)
+    matches = {}
+    for subject in named:
+        if not _DIGITS.fullmatch(subject[4:]):
+            continue
+        number = int(subject[4:])
+        held = in_files.get(number, [])
+        if len(in_tables[number]) == 1 and len(held) == 1 and held[0] != subject:
+            matches[subject] = held[0]
+    return matches
+
+
+def _warn_unpadded(matches: dict[str, str]) -> None:
+    """Say which of the table's ids were matched to the files' across leading zeros."""
+    shown = ", ".join(f"{old[4:]} as {new}" for old, new in list(matches.items())[:5])
+    more = f" and {len(matches) - 5} more" if len(matches) > 5 else ""
+    warnings.warn(
+        "the table has ids that differ from the files' in leading zeros alone, read as "
+        f"theirs: {shown}{more}",
+        UserWarning,
+        stacklevel=3,
+    )
 
 
 def _same_label(found: str | None, wanted) -> bool:
@@ -757,10 +803,14 @@ def load_cohort(
         A ``.csv`` or ``.tsv`` file, or a dict of columns, with one row per
         subject; or a list of them, joined on the subject (a subject missing
         from one has no value in its columns). Optional: without one the
-        cohort is the files alone. A file is read as UTF-8, with or without a
-        BOM. A column with neither a name nor a value, as a spreadsheet's
-        trailing commas leave, is dropped; a file with two columns of one
-        name, or a column with values and no name, is refused.
+        cohort is the files alone. Its ids match the files' with or without
+        ``sub-``, and a number matches a file's id that differs from it in
+        leading zeros alone (``1`` and ``sub-01``), with a warning, when no
+        other id of that number, in the tables or the files, could be meant.
+        A file is read as UTF-8, with or without a BOM. A column with neither
+        a name nor a value, as a spreadsheet's trailing commas leave, is
+        dropped; a file with two columns of one name, or a column with values
+        and no name, is refused.
     modalities
         ``"sc"``, ``"fc"``, or both: what every subject needs a file of.
     session
@@ -905,6 +955,16 @@ def load_cohort(
             raise ValueError(f"no table has a column {absent[0]!r}")
     elif required:
         raise ValueError("require= names table columns, but no table was given")
+    # A table's ids written as numbers lose a BIDS folder's leading zeros: 1 is sub-01. Every
+    # subject with a file counts, of any modality or session, in telling whether one is meant.
+    padded = _unpadded(table_ids, {parse_name(path.name)[0] for path in paths_found})
+    if padded:
+        table_ids = [padded.get(subject, subject) for subject in table_ids]
+        for cells in covariate_columns.values():
+            for old, new in padded.items():
+                if old in cells:
+                    cells[new] = cells.pop(old)
+        _warn_unpadded(padded)
     in_table = set(table_ids)
 
     # A file whose id is another subject's with a suffix may be a copy of that
@@ -1127,8 +1187,8 @@ def load_cohort(
             )
         elif table is not None:
             hint = (
-                " Do the table's ids match the files' (100307 and sub-100307 match; 0100307 "
-                "does not)?"
+                " Do the table's ids match the files'? 100307 and sub-100307 match, as do 1 "
+                "and sub-01; NDAR1 and NDAR_1 do not."
             )
         else:
             hint = ""

@@ -168,9 +168,12 @@ may hold hyphens (`acq-multi-shell`) -- searching folders with their subfolders 
 symbolic links, so a BIDS-style tree works; a `.h5` file whose name says no
 subject and modality is listed in the summary as not read. It takes tables
 with a `subject` or BIDS `participant_id` column too, whose ids match with or
-without the `sub-` prefix. Several folders and several tables can be given,
-the tables joined on the subject; a table is read as UTF-8, with or without a
-BOM, a column with neither a name nor a value (a spreadsheet's trailing
+without the `sub-` prefix, and a number matches a file's id that differs from
+it in leading zeros alone (`1` and `sub-01`), with a warning, when no other id
+of that number, in the tables or the files, could be meant: beside `sub-07`
+and `sub-007`, a `7` meets neither. Several folders and several tables can be
+given, the tables joined on the subject; a table is read as UTF-8, with or
+without a BOM, a column with neither a name nor a value (a spreadsheet's trailing
 commas) is dropped, and a table with two columns of one name, or with values
 under no name, is refused. It returns the subjects that have a usable file of every modality
 asked for and a value in every column `require=` names, with their files and

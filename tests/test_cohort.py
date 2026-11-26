@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import os
+import warnings
 
 import numpy as np
 import pytest
@@ -287,9 +288,14 @@ def test_the_callers_exclusions_stand_in_the_report(folder, tmp_path):
 def test_nobody_passing_says_why(folder):
     root, add = folder
     add("sub-01_sc.h5")
-    table = {"subject": ["0001"], "age": [30]}
-    with pytest.raises(ValueError, match="no subject passed: 1 no sc file; 1 not in the table"):
+    table = {"subject": ["02"], "age": [30]}  # 0001 now meets sub-01 across its zeros (A1-17)
+    with pytest.raises(
+        ValueError, match="no subject passed: 1 not in the table; 1 no sc file"
+    ) as no:
         load_cohort(root, table)
+    assert "100307 and sub-100307 match, as do 1 and sub-01; NDAR1 and NDAR_1 do not" in str(
+        no.value
+    )
 
 
 def test_what_is_refused_before_anything_is_read(folder, tmp_path):
@@ -1130,3 +1136,94 @@ def test_files_of_one_format_are_made_alike_whatever_their_patch(folder):
     add("sub-03_sc.h5", _header(spec_version="0.1.1"))
     cohort = load_cohort(root)
     assert cohort.n_subjects == 4 and cohort.settings["sc"]["spec_version"] == "0.1"
+
+
+# --- the review of 23 November 2026 (A1-17) ------------------------------------------------
+
+
+def test_a_tables_numbers_meet_ids_padded_with_zeros_with_a_warning(folder):
+    """Table id 1 did not meet sub-01: a column of numbers loses a BIDS folder's leading zeros."""
+    root, add = folder
+    for s in ("01", "02", "777"):
+        add(f"sub-{s}_sc.h5")
+    table = {"subject": [1, 2, 777], "age": [20, 30, 40]}
+    with pytest.warns(UserWarning) as caught:
+        cohort = load_cohort(root, table)
+    said = [str(w.message) for w in caught]
+    assert said == [
+        "the table has ids that differ from the files' in leading zeros alone, read as theirs: "
+        "1 as sub-01, 2 as sub-02"
+    ]
+    assert cohort.subjects == ["sub-01", "sub-02", "sub-777"]
+    assert cohort.column("age").tolist() == [20.0, 30.0, 40.0]
+    assert all(row["included"] for row in cohort.report)
+
+
+def _quietly(root, table, **kwargs):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # nothing is matched across zeros, so nothing is said
+        return load_cohort(root, table, **kwargs)
+
+
+def test_ids_that_differ_only_in_padding_and_name_two_subjects_are_never_crossed(folder):
+    """7, 07 and 007 can be three subjects: a number two ids could mean is matched to neither.
+
+    Only exact ids meet then, and every other id is reported as it stands.
+    """
+    root, add = folder
+    add("sub-07_sc.h5")
+    add("sub-007_sc.h5")
+    add("sub-05_sc.h5")
+    # a 7 beside two files of that number could be either
+    cohort = _quietly(root, {"subject": ["7", "05"], "x": [1, 2]})
+    assert cohort.subjects == ["sub-05"]
+    assert cohort.excluded == {
+        "sub-007": "not in the table",
+        "sub-07": "not in the table",
+        "sub-7": "no sc file",
+    }
+    # 07 meets its own file; 7 beside it is another subject, not sub-007
+    cohort = _quietly(root, {"subject": ["7", "07", "05"], "x": [1, 2, 3]})
+    assert cohort.subjects == ["sub-05", "sub-07"]
+    assert cohort.excluded == {"sub-007": "not in the table", "sub-7": "no sc file"}
+    # and the other way round: 007 meets its own file, and 7 is not sub-07
+    cohort = _quietly(root, {"subject": ["007", "7", "05"], "x": [1, 2, 3]})
+    assert cohort.subjects == ["sub-007", "sub-05"]
+    assert cohort.excluded == {"sub-07": "not in the table", "sub-7": "no sc file"}
+
+
+def test_two_table_ids_of_one_number_meet_no_file_across_zeros(folder):
+    root, add = folder
+    add("sub-007_sc.h5")
+    add("sub-02_sc.h5")
+    cohort = _quietly(root, {"subject": ["7", "07", "02"], "x": [1, 2, 3]})
+    assert cohort.subjects == ["sub-02"]
+    assert cohort.excluded == {
+        "sub-007": "not in the table",
+        "sub-07": "no sc file",
+        "sub-7": "no sc file",
+    }
+
+
+def test_a_subject_with_files_of_another_modality_counts_as_one_the_number_could_mean(folder):
+    """sub-001 has only FC; asked for SC, a table's 1 could still mean it, so it is not sub-01."""
+    root, add = folder
+    add("sub-01_sc.h5")
+    add("sub-001_fc.h5")
+    add("sub-05_sc.h5")
+    cohort = _quietly(root, {"subject": ["1", "05"], "x": [1, 2]}, modalities="sc")
+    assert cohort.subjects == ["sub-05"]
+    assert cohort.excluded == {"sub-01": "not in the table", "sub-1": "no sc file"}
+
+
+def test_a_number_meets_the_one_file_of_its_value_whatever_the_padding(folder):
+    root, add = folder
+    add("sub-007_sc.h5")
+    add("sub-0012_sc.h5")
+    with pytest.warns(UserWarning, match="read as theirs: 7 as sub-007, 012 as sub-0012"):
+        cohort = load_cohort(root, {"subject": ["7", "012"], "x": [1, 2]})
+    assert cohort.subjects == ["sub-0012", "sub-007"]
+    assert dict(zip(cohort.subjects, cohort.column("x").tolist(), strict=True)) == {
+        "sub-0012": 2.0,
+        "sub-007": 1.0,
+    }
