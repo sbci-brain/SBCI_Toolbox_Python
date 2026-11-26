@@ -5815,6 +5815,24 @@ it is applied here on its own; this item records them as they land.
   keep 0.39 of their mass on average; with `False`, 1.16% of its density touches the wall.
   The full suite: 1,601 passed, 76 skipped.
 
+### Reliability of a feature only the sessions move (A5-02), 26 November 2026
+
+- **The problem.** `icc()` took the residual sum of squares as the total less the subjects' and
+  the sessions', which cancel to rounding of either sign when only the sessions move a feature,
+  every subject reading the same on each day. Its consistency ICC then read 1.0, -1.0 or NaN at
+  random (7, 39 and 54 of 100 such features) and its agreement 1.5e-16 instead of 0; data that
+  are a subject's level plus a session's read above 1 in 956 of 2,000 features.
+- **The fix.** The residual is summed from the data centred on both their subject and their
+  session means, which is never negative and is zero for additive data; a between-subject or
+  residual sum of squares below 1e-20 of the data's own counts as zero, the convention `icc()`
+  already kept for a constant feature.
+- **Checked.** The 100 session-only features now read agreement 0 and consistency NaN, and
+  additive data consistency 1 exactly, never above. Against exact rational arithmetic
+  (`fractions.Fraction`), ordinary features agree to 1e-14 before and after, so the change is
+  confined to features with no spread between subjects or no residual.
+  `tests/test_reliability.py` gains two tests, one against a two-way ANOVA fitted by least
+  squares.
+
 ## Status
 
 All seven ports are done and verified, and the reviews of 5 to 7 October
