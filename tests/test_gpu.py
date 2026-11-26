@@ -119,8 +119,13 @@ def test_cupy_that_cannot_compile_a_kernel_is_refused_at_once(monkeypatch):
     monkeypatch.setitem(sys.modules, "cupy", fake)
     monkeypatch.setattr(_device, "_USABLE", None)  # whatever passed it is put back after
     grid = encore_grid()
-    with pytest.raises(RuntimeError, match="cannot compile or run a kernel.*libnvJitLink.*module"):
+    with pytest.raises(
+        RuntimeError, match="cannot compile or run a kernel.*libnvJitLink.*module"
+    ) as refused:
         Encore(grid, grid, device="gpu")
+    message = str(refused.value)  # advice for any machine: it names no cluster
+    assert "CUDA module" in message
+    assert "Longleaf" not in message and "cuda/12.6" not in message
 
 
 def test_a_gpu_that_is_busy_is_refused_at_once_saying_so(monkeypatch):

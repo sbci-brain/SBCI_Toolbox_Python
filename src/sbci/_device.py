@@ -67,8 +67,8 @@ def cupy():
         first = (str(exc).splitlines() or [""])[0][:200]
         raise RuntimeError(
             f"CuPy sees a GPU but cannot compile or run a kernel on it ({type(exc).__name__}: "
-            f"{first}). Without CUDA's libraries, load the CUDA toolkit (on Longleaf, module "
-            "load cuda/12.6) or install the libraries CuPy's guide names, "
+            f"{first}). Without CUDA's libraries, load the CUDA toolkit (on a cluster, its "
+            "CUDA module) or install the libraries CuPy's guide names, "
             "https://docs.cupy.dev/en/stable/install.html; with a GPU that is busy or in another "
             "process's exclusive use, run on another or use device='cpu'"
         ) from exc
