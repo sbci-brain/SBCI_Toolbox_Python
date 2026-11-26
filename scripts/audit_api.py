@@ -9,6 +9,10 @@ reason. The subjects are the HCP Young Adult example cohort as
 ``tools/build_hcp_fc.py`` builds from the HCP's resting state. Nothing is
 mocked; the one synthetic input is the planted effect that checks
 ``local_test`` against a known answer.
+
+The download row never accepts the HCP's terms: it runs only where a person has
+already accepted them on this machine (``sbci download hcp-ya`` asks, once), and is
+skipped otherwise.
 """
 
 import os
@@ -182,8 +186,11 @@ check("sbci validate <file>", validate_cli)
 
 def download():
     with tempfile.TemporaryDirectory() as tmp:
+        # no --accept-terms: the terms are a person's to accept, and are accepted already;
+        # with no terminal on stdin the command would refuse rather than ask
         result = subprocess.run(
-            ["sbci", "download", "hcp-ya", "--subject", "100307", "--accept-terms"],
+            ["sbci", "download", "hcp-ya", "--subject", "100307"],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             timeout=900,
@@ -197,7 +204,16 @@ def download():
     return "sub-100307 fetched into the current directory, verified, terms beside it"
 
 
-check("sbci download hcp-ya", download)
+from sbci.download import terms_accepted
+
+if terms_accepted("hcp-ya"):
+    check("sbci download hcp-ya", download)
+else:
+    skip(
+        "sbci download hcp-ya",
+        "the HCP terms are not accepted on this machine; a person accepts them with "
+        "`sbci download hcp-ya`",
+    )
 
 print("\n=== 5. smoothing ===")
 

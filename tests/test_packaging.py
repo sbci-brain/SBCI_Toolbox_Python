@@ -1,10 +1,10 @@
-"""What the package says about installing itself, and how CI checks it.
+"""What the package says about installing itself, and how it and CI are checked.
 
 The install advice of every message names the repository, since the package is not on
-PyPI; every command's help says what it does; the sdist's config says what the build does;
-CI's minimum-versions job pins exactly the minimums pyproject.toml declares, and its
-download, which accepts the HCP's terms as a script does, runs in the repository alone,
-never for a fork.
+PyPI; every command's help says what it does; the audit never accepts the HCP's terms;
+the sdist's config says what the build does; CI's minimum-versions job pins exactly the
+minimums pyproject.toml declares, and its download, which accepts the HCP's terms as a
+script does, runs in the repository alone, never for a fork.
 """
 
 import ast
@@ -95,6 +95,31 @@ def test_each_command_says_what_it_does(command, words, capsys):
     shown = " ".join(capsys.readouterr().out.split())
     for word in words:
         assert word in shown
+
+
+# --- the audit never accepts the HCP terms (C1-04) -------------------------------------------
+
+
+def test_the_audit_downloads_only_where_a_person_accepted_the_terms():
+    """scripts/audit_api.py passed --accept-terms, recording an acceptance in ~/.config/sbci."""
+    script = ROOT / "scripts" / "audit_api.py"
+    if not script.is_file():
+        pytest.skip("no scripts/ beside the tests")
+    module = ast.parse(script.read_text(encoding="utf-8"))
+    constants = {n.value for n in ast.walk(module) if isinstance(n, ast.Constant)}
+    assert "--accept-terms" not in constants
+    assert not any(isinstance(n, ast.keyword) and n.arg == "accept_terms" for n in ast.walk(module))
+    guarded = [
+        n for n in module.body if isinstance(n, ast.If) and "terms_accepted" in ast.unparse(n.test)
+    ]
+    assert len(guarded) == 1
+    assert "check('sbci download hcp-ya', download)" in ast.unparse(guarded[0].body[0])
+    assert "a person accepts them with `sbci download hcp-ya`" in ast.unparse(guarded[0].orelse[0])
+    runs = [n for n in ast.walk(module) if isinstance(n, ast.Call) and "run" in ast.unparse(n.func)]
+    assert any(
+        "stdin=subprocess.DEVNULL" in ast.unparse(n) and "download" in ast.unparse(n) for n in runs
+    )  # the command gets no terminal, so it can never ask
+    assert "never accepts the HCP's terms" in " ".join((ast.get_docstring(module) or "").split())
 
 
 # --- what the sdist leaves out (A6-20) --------------------------------------------------------

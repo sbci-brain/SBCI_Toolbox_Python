@@ -120,6 +120,9 @@ streamlines for test-retest, and write maps and region tables: 22 checks (the sy
 `sbci info` and `sbci atlases` are covered by the unit tests instead). Its
 paths default to the lab's on Longleaf and follow `SBCI_HCP_DIR` and
 `SBCI_TOOLKIT`. It prints a value for each and exits non-zero if any fails.
+Its download row never accepts the HCP's terms: it runs only where a person
+has accepted them on the machine, as the `sbci download` line above asks, and
+is skipped otherwise.
 Expect `22 passed, 0 failed, 0 skipped`. The exchange-file row reads the
 16.9 GB file `scripts/write_exchange_file.py` writes into `SBCI_EXCHANGE_DIR`
 (Tier 3), which the release does not hold: without it, expect `21 passed, 0
