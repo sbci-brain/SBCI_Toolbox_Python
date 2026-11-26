@@ -1303,3 +1303,50 @@ def test_the_pause_is_the_retry_after_in_seconds_or_as_a_date():
     assert download._pause(busy("Wed, 21 Oct 2015 07:28:00 GMT"), 1) == 0.0  # gone by
     for odd in ("\u00b2", "soon", "-5", "1.5", "Wed, 32 Oct 2015 07:28:00 GMT"):
         assert download._pause(busy(odd), 2) == 4.0  # neither seconds nor a date
+
+
+def test_a_server_that_cannot_be_reached_is_said_so(tmp_path, repository, monkeypatch):
+    """A refused connection read "the connection broke 4 times while ... was sending" (A6-14)."""
+    import socket
+
+    pauses = []
+    monkeypatch.setattr(download.time, "sleep", pauses.append)
+    with socket.socket() as probe:  # a port with nothing listening
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    repository["release"]["server"] = f"http://127.0.0.1:{port}"
+    for subjects in (None, "B"):  # read whole first, and by range
+        lines = []
+        with pytest.raises(OSError, match=f"could not reach http://127.0.0.1:{port}: the conn"):
+            download.fetch_cohort(tmp_path, subjects=subjects, report=lines.append)
+        assert pauses == [2, 4, 6]  # a server restarting refuses too: tried again
+        assert not any("broke" in line for line in lines)
+        pauses.clear()
+
+
+def test_what_will_not_mend_in_seconds_is_said_at_once(tmp_path, repository, monkeypatch):
+    """A certificate that does not verify, or a name that does not exist, is not retried."""
+    import socket
+    import ssl
+    from urllib.error import URLError
+
+    pauses = []
+    monkeypatch.setattr(download.time, "sleep", pauses.append)
+    certificate = ssl.SSLCertVerificationError(1, "certificate verify failed")
+    unknown = socket.gaierror(socket.EAI_NONAME, "nodename nor servname provided, or not known")
+    for reason, said in ((certificate, "its certificate"), (unknown, "its name could not")):
+
+        def refuse(request, timeout, reason=reason):
+            raise URLError(reason)
+
+        monkeypatch.setattr(download, "_urlopen", refuse)
+        for subjects in (None, "B"):
+            with pytest.raises(OSError, match=f"could not reach http.*: {said}"):
+                download.fetch_cohort(tmp_path, subjects=subjects, **QUIET)
+    assert pauses == []
+    later = socket.gaierror(socket.EAI_AGAIN, "Temporary failure in name resolution")
+    assert download._unreachable(URLError(later)) == (
+        "its name could not be resolved (Temporary failure in name resolution)",
+        False,  # the resolver's "try again": tried again
+    )
+    assert download._unreachable(ConnectionResetError(54, "reset")) is None  # a break

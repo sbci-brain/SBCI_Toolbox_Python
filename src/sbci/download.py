@@ -19,7 +19,8 @@ folder: a link where a part, its lock or ``DATA_USE.txt`` would be written is re
 named ``manifest.csv`` is left as it is, and one where a file goes is kept if it points at
 that file, verified, and is otherwise replaced by the file, its target left alone. A server
 that answers it is busy (429, 500, 502, 503 or 504) is asked again after a pause, its
-Retry-After honoured up to a minute, five times in all.
+Retry-After honoured up to a minute, five times in all; one that cannot be reached at all is
+said so, at once where that will last.
 
 The files are redistributed under the WU-Minn HCP Consortium Open Access Data Use Terms.
 Downloading needs those terms accepted once on the machine -- ``sbci download`` asks, or
@@ -540,15 +541,52 @@ def _busy(where: str, code: int, name: str) -> OSError:
     )
 
 
+def _unreachable(error) -> tuple[str, bool] | None:
+    """Why a server could not be reached at all, and whether that will last; None otherwise.
+
+    None is a transfer that broke, or an answer the server sent. A certificate that does
+    not verify, or a name that does not exist, will not mend in seconds: lasting. A
+    connection refused, as by a server restarting, a network or host out of reach, or a
+    name the resolver could not look up for now (EAI_AGAIN) may: they are tried again, as
+    a transfer that broke is.
+    """
+    import socket
+    import ssl
+    from urllib.error import HTTPError, URLError
+
+    if isinstance(error, HTTPError):
+        return None
+    reason = error.reason if isinstance(error, URLError) else error
+    if isinstance(reason, ssl.SSLCertVerificationError):
+        said = getattr(reason, "verify_message", None) or reason  # set when ssl raised it
+        return f"its certificate could not be verified ({said})", True
+    if isinstance(reason, socket.gaierror):
+        unknown = {
+            getattr(socket, code)
+            for code in ("EAI_NONAME", "EAI_NODATA", "EAI_FAIL")
+            if hasattr(socket, code)
+        }
+        return f"its name could not be resolved ({reason.strerror or reason})", (
+            reason.errno in unknown
+        )
+    if isinstance(reason, ConnectionRefusedError):
+        return "the connection was refused", False
+    if isinstance(reason, OSError) and reason.errno in (errno.ENETUNREACH, errno.EHOSTUNREACH):
+        return reason.strerror or str(reason), False
+    return None
+
+
 def _transfer(opener, destination: Path, size: int, name: str, where: str) -> None:
     """Bytes 0 to ``size - 1`` of a file into ``destination``, taken up where a try stopped.
 
     ``opener(first, last)`` returns a response holding those bytes of the file, inclusive,
     checked to be those. A connection cut part way may raise ``IncompleteRead``, an
     HTTPException and no OSError, or end the response early without a word; either way the
-    next try takes up from the bytes that came, up to :data:`ATTEMPTS` tries.
-    ``destination`` is never written through a symbolic link: one there is refused before
-    the request.
+    next try takes up from the bytes that came, up to :data:`ATTEMPTS` tries. A server that
+    cannot be reached at all is said so, "could not reach": at once where that will last (a
+    certificate that does not verify, a name that does not exist), and otherwise once the
+    tries are spent (:func:`_unreachable`). ``destination`` is never written through a
+    symbolic link: one there is refused before the request.
     """
     from http.client import HTTPException
     from ssl import SSLError
@@ -570,6 +608,9 @@ def _transfer(opener, destination: Path, size: int, name: str, where: str) -> No
                     while block := response.read(CHUNK):
                         handle.write(block)
         except (HTTPException, URLError, TimeoutError, ConnectionError, SSLError) as error:
+            unreachable = _unreachable(error)
+            if unreachable and unreachable[1]:
+                raise OSError(f"could not reach {where}: {unreachable[0]}") from None
             last = error
             if attempt < ATTEMPTS:
                 time.sleep(2 * attempt)
@@ -580,6 +621,12 @@ def _transfer(opener, destination: Path, size: int, name: str, where: str) -> No
         if got > size:
             destination.unlink()
             raise OSError(f"{where} sent more than the {size} bytes {name} should have")
+    unreachable = _unreachable(last) if last is not None else None
+    if unreachable:
+        raise OSError(
+            f"could not reach {where}: {unreachable[0]}, tried {ATTEMPTS} times; run the "
+            "download again once it can be reached, and it takes up where it stopped"
+        ) from last
     reason = f" ({type(last).__name__}: {last})" if last else ""
     raise OSError(
         f"the connection broke {ATTEMPTS} times while {where} was sending "
@@ -796,11 +843,20 @@ class _Dataverse:
             SSLError,
             tarfile.TarError,
         ) as error:
-            report(
-                f"  the connection broke while {self.server} was sending {archive} whole "
-                f"({type(error).__name__}), after {len(written)} of its {len(members)} files; "
-                "the rest come one by one"
-            )
+            unreachable = _unreachable(error)
+            if unreachable and unreachable[1]:
+                raise OSError(f"could not reach {self.server}: {unreachable[0]}") from None
+            if unreachable:
+                report(
+                    f"  could not reach {self.server} for {archive} whole ({unreachable[0]}); "
+                    "its files come one by one"
+                )
+            else:
+                report(
+                    f"  the connection broke while {self.server} was sending {archive} whole "
+                    f"({type(error).__name__}), after {len(written)} of its {len(members)} "
+                    "files; the rest come one by one"
+                )
         return written
 
 
