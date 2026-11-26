@@ -437,6 +437,38 @@ def test_the_terms_travel_with_the_files():
 # --- the transfer, against a repository on this machine ----------------------------------
 
 
+#: The release's guestbook as UNC's demo server lists it (GET /api/guestbooks/19, 26 November
+#: 2026; the demo dataset was set up with the release's terms and guestbook): one required
+#: question, its words under ``question``, asking for "I agree" to the terms.
+UNC_GUESTBOOK = {
+    "id": 19,
+    "name": "HCP Open Access Data Use Terms",
+    "enabled": True,
+    "emailRequired": False,
+    "nameRequired": False,
+    "institutionRequired": False,
+    "positionRequired": False,
+    "customQuestions": [
+        {
+            "id": 20,
+            "question": (
+                'Type "I agree" to confirm that you have read and agree to the WU-Minn HCP '
+                "Consortium Open Access Data Use Terms (https://www.humanconnectome.org/study/"
+                "hcp-young-adult/document/wu-minn-hcp-consortium-open-access-data-use-terms)."
+            ),
+            "required": True,
+            "displayOrder": 0,
+            "type": "text",
+            "hidden": False,
+        }
+    ],
+    "createTime": "Thu Oct 15 03:04:58 UTC 2026",
+    "dataverseId": 1365,
+}
+TERMS_QUESTION = UNC_GUESTBOOK["customQuestions"][0]
+AGREED = {"guestbookResponse": {"answers": [{"id": 20, "value": "I agree"}]}}
+
+
 class Repository(BaseHTTPRequestHandler):
     """Dataverse's file access as UNC's answers it: a redirect to the store, which serves ranges.
 
@@ -657,7 +689,7 @@ def test_an_archive_that_ends_early_gives_the_rest_by_range(tmp_path, repository
 
 
 def test_a_guestbook_is_answered_i_agree_and_the_signed_address_used(tmp_path, repository):
-    Repository.guestbook = {"id": 19, "customQuestions": [{"id": 20, "required": True}, {"id": 21}]}
+    Repository.guestbook = {"id": 19, "customQuestions": [TERMS_QUESTION, {"id": 21}]}
     download.fetch_cohort(tmp_path, subjects="B", **QUIET)
     assert (tmp_path / "sub-B_fc.h5").read_bytes() == FILES[("sub-B", "fc")]
     assert Repository.answers[0] == {
@@ -669,7 +701,7 @@ def test_a_guestbook_asking_more_or_a_refused_signature_says_so(tmp_path, reposi
     Repository.guestbook = {"id": 19, "emailRequired": True, "customQuestions": []}
     with pytest.raises(OSError, match="asks each downloader for email"):
         download.fetch_cohort(tmp_path, subjects="B", modalities="sc", **QUIET)
-    Repository.guestbook = {"id": 19, "customQuestions": [{"id": 20, "required": True}]}
+    Repository.guestbook = {"id": 19, "customQuestions": [TERMS_QUESTION]}
     Repository.refuse_signed = True
     with pytest.raises(OSError, match="refused the download address it signed"):
         download.fetch_cohort(tmp_path, subjects="B", modalities="sc", **QUIET)
@@ -677,7 +709,7 @@ def test_a_guestbook_asking_more_or_a_refused_signature_says_so(tmp_path, reposi
 
 def test_a_signed_address_that_lapsed_is_signed_anew(tmp_path, repository):
     """The second try of a cut transfer finds its address spent, and asks for another."""
-    Repository.guestbook = {"id": 19, "customQuestions": [{"id": 20, "required": True}]}
+    Repository.guestbook = {"id": 19, "customQuestions": [TERMS_QUESTION]}
     Repository.single_use, Repository.cut = True, [100]
     download.fetch_cohort(tmp_path, subjects="B", modalities="sc", **QUIET)
     assert (tmp_path / "sub-B_sc.h5").read_bytes() == FILES[("sub-B", "sc")]
@@ -983,3 +1015,49 @@ def test_an_out_that_is_a_file_is_refused_before_the_terms(tmp_path, monkeypatch
             assert "hcp-ya is a file" in capsys.readouterr().err
     assert not calls and not (config / download.TERMS_RECORD).exists()
     assert taken.read_text() == "a file"
+
+
+# --- the review of 23 November 2026 -------------------------------------------------
+
+
+def test_the_guestbook_as_unc_lists_it_is_answered_in_its_own_words(tmp_path, repository):
+    """UNC's guestbook gives its question's words as ``question``, in a sentence (A6-03)."""
+    assert download.GUESTBOOK_QUESTION == TERMS_QUESTION["question"]
+    Repository.guestbook = UNC_GUESTBOOK
+    download.fetch_cohort(tmp_path, subjects="B", modalities="sc", **QUIET)
+    assert (tmp_path / "sub-B_sc.h5").read_bytes() == FILES[("sub-B", "sc")]
+    assert Repository.answers == [AGREED]
+
+
+def test_a_guestbook_question_other_than_the_terms_is_refused_not_answered(tmp_path, repository):
+    """Every required question was answered "I agree", whatever it asked (A6-03)."""
+    research = {"id": 21, "question": "Describe the research you will use these data for"}
+    restricted = {"id": 22, "question": "Have you been approved for HCP Restricted Data?"}
+    for asked in (research, restricted):
+        question = dict(asked, required=True, type="textarea", displayOrder=1, hidden=False)
+        Repository.guestbook = dict(UNC_GUESTBOOK, customQuestions=[TERMS_QUESTION, question])
+        with pytest.raises(OSError, match="is not the question sbci answers") as raised:
+            download.fetch_cohort(tmp_path, subjects="B", modalities="sc", **QUIET)
+        assert asked["question"] in str(raised.value) and "browser" in str(raised.value)
+    # nor is the terms question cut short, or one whose words cannot be read
+    for words in ('Type "I agree"', None):
+        Repository.guestbook = dict(
+            UNC_GUESTBOOK, customQuestions=[dict(TERMS_QUESTION, question=words)]
+        )
+        with pytest.raises(OSError, match="is not the question sbci answers"):
+            download.fetch_cohort(tmp_path, subjects="B", modalities="sc", **QUIET)
+    assert Repository.answers == [] and not (tmp_path / "sub-B_sc.h5").exists()
+    # its words in another case, spacing or quote marks are the same question
+    curly = TERMS_QUESTION["question"].replace('"', "\u201c", 1).replace('"', "\u201d", 1)
+    reworded = "  " + curly.upper().replace(" ", "   ").rstrip(".") + " "
+    Repository.guestbook = dict(
+        UNC_GUESTBOOK, customQuestions=[dict(TERMS_QUESTION, question=reworded)]
+    )
+    download.fetch_cohort(tmp_path, subjects="B", modalities="sc", **QUIET)
+    assert Repository.answers == [AGREED]
+    # and the index may give the question other words
+    repository["release"]["guestbook_question"] = "I accept the HCP terms"
+    asked = dict(TERMS_QUESTION, question="I accept the HCP terms.")
+    Repository.guestbook = dict(UNC_GUESTBOOK, customQuestions=[asked])
+    download.fetch_cohort(tmp_path / "again", subjects="B", modalities="sc", **QUIET)
+    assert (tmp_path / "again" / "sub-B_sc.h5").read_bytes() == FILES[("sub-B", "sc")]

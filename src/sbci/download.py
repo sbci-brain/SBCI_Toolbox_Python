@@ -22,7 +22,8 @@ Downloading needs those terms accepted once on the machine -- ``sbci download`` 
 configuration directory (``~/.config/sbci``, or ``$SBCI_CONFIG_DIR``). Every download also
 writes them beside the files, as ``DATA_USE.txt``. A Dataverse that asks a downloader for
 the dataset's guestbook (6.10 and later) is sent the answer "I agree", which that acceptance
-stands behind.
+stands behind, to its one question asking for agreement to the terms
+(:data:`GUESTBOOK_QUESTION`) and to no other: a guestbook that asks anything else is refused.
 
 :func:`fetch_basis` fetches the other data the package does not bundle: the SBCI_Toolkit's
 Laplace-Beltrami basis of the grid, two files of 50 MB read at one commit and verified, which
@@ -57,6 +58,16 @@ TERMS_RECORD = "accepted_terms.json"
 TERMS_URL = (
     "https://www.humanconnectome.org/study/hcp-young-adult/document/"
     "wu-minn-hcp-consortium-open-access-data-use-terms"
+)
+#: The release's guestbook question, the one question ``sbci download`` answers, with
+#: :data:`ANSWER`, for a person who has accepted the terms. Dataverse 6.10 and later asks it
+#: of a download through the API; these are its words as UNC's demo server, which holds the
+#: same guestbook, lists them. The index may give other words as
+#: ``release.guestbook_question``. A required question in any other words is refused, not
+#: answered: what it asks is the person's to answer.
+GUESTBOOK_QUESTION = (
+    'Type "I agree" to confirm that you have read and agree to the WU-Minn HCP Consortium '
+    f"Open Access Data Use Terms ({TERMS_URL})."
 )
 #: What ``sbci download`` shows before asking for the terms to be accepted.
 TERMS_NOTICE = f"""\
@@ -397,6 +408,12 @@ def _ranged(url: str, first: int, last: int, name: str):
     )
 
 
+def _words(text: str) -> str:
+    """A question's words, to compare: case, spacing, quote marks and a closing stop set aside."""
+    text = text.translate({ord(mark): None for mark in "\"'\u201c\u201d\u2018\u2019"})
+    return " ".join(text.split()).casefold().rstrip(" .:!")
+
+
 class _Dataverse:
     """Reads files of one published dataset version, whole or by byte range, without a token."""
 
@@ -405,6 +422,7 @@ class _Dataverse:
         self.archives = archives
         self.report = report
         self.signed: dict = {}
+        self.question = release.get("guestbook_question") or GUESTBOOK_QUESTION
 
     def _get(self, url, start=None, end=None, data=None, json_body=False):
         from urllib.request import Request, urlopen
@@ -431,7 +449,13 @@ class _Dataverse:
             raise OSError(f"{self.server} answered {error.code} to {url}: {text}") from None
 
     def _guestbook_answers(self, guestbook: int) -> list:
-        """Each required question of the guestbook answered "I agree"; refused if it asks more."""
+        """The guestbook's terms question answered "I agree"; refused if it asks anything else.
+
+        Only a required question in the words of :data:`GUESTBOOK_QUESTION` (or the index's
+        ``release.guestbook_question``) is answered, case, spacing, quote marks and a closing
+        stop aside: "I agree" to any other question would answer for the person. Dataverse
+        lists a question's words as ``question``.
+        """
         book = self._call(f"{self.server}/api/guestbooks/{guestbook}")
         asked = [
             name
@@ -443,11 +467,20 @@ class _Dataverse:
                 f"the dataset's guestbook asks each downloader for {', '.join(asked)}, which "
                 "sbci does not send; download in a browser instead"
             )
-        return [
-            {"id": question["id"], "value": ANSWER}
-            for question in book.get("customQuestions", [])
-            if question.get("required")
-        ]
+        answers = []
+        for question in book.get("customQuestions", []):
+            if not question.get("required"):
+                continue
+            text = str(question.get("question") or question.get("questionString") or "")
+            if _words(text) != _words(self.question):
+                raise OSError(
+                    f"the dataset's guestbook asks each downloader {text!r}, which is not the "
+                    f"question sbci answers for a person who has accepted the terms "
+                    f"({self.question!r}); sbci answers no other for them: download in a "
+                    "browser, where you answer it yourself"
+                )
+            answers.append({"id": question["id"], "value": ANSWER})
+        return answers
 
     def _signed_url(self, file_id: int, guestbook: int) -> str:
         """A download address the server signs once the guestbook is answered (Dataverse 6.10)."""

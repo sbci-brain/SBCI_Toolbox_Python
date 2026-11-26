@@ -5833,6 +5833,28 @@ it is applied here on its own; this item records them as they land.
   `tests/test_reliability.py` gains two tests, one against a two-way ANOVA fitted by least
   squares.
 
+### The guestbook's one question (A6-03), 26 November 2026
+
+- **The problem.** On a Dataverse that asks for the guestbook (6.10 and later), `sbci download`
+  answered "I agree" to every required question, whatever it asked: "Describe the research you
+  will use these data for" or "Have you been approved for HCP Restricted Data?" alike,
+  answering for the person.
+- **The fix.** Only the release's question is answered: `download.GUESTBOOK_QUESTION`, or the
+  index's `release.guestbook_question` when it gives one, compared with case, spacing, quote
+  marks and a closing stop set aside. A guestbook asking anything else is refused, naming the
+  question and saying to download in a browser, and nothing is sent. The proposal written for
+  the review read the question from `questionString` and expected the words `Type "I agree"`.
+  UNC's demo server, whose test dataset was set up with the release's terms and guestbook,
+  lists the words under `question`, as a full sentence naming the terms, so that proposal
+  would have refused the release's own question once production runs 6.10. The fix reads
+  `question` and expects that sentence.
+- **Checked.** Production runs 6.8, whose API asks for no guestbook (`/api/info/version`, 26
+  November), so nothing changes there today. The demo server's guestbook, read through the
+  package's own reader with nothing posted, is answered "I agree"; with a research question
+  added, it is refused, naming that question. `tests/test_download.py` holds the guestbook as
+  the demo server lists it; its two new tests fail on the earlier code and on the review's
+  proposal.
+
 ## Status
 
 All seven ports are done and verified, and the reviews of 5 to 7 October
