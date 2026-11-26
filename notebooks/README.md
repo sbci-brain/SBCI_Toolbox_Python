@@ -25,9 +25,16 @@ without it, that section says so and the rest runs. On a machine without a displ
 off screen without first trying an X display and printing a warning into the
 notebook.
 
-Each notebook's last cell prints its run: the wall time, the cores, and the kernel's
-peak memory (its worker processes, where it has them, not counted); the table's *Run*
-column quotes those cells.
+Each notebook's last two cells print its run: first the wall time, the cores and the
+kernel's peak memory (its worker processes, where it has them, not counted), then
+sbci's version and the commit it came from, Python and the date. The run-information
+cells, and the timing cells of `reliability.ipynb` and `prediction.ipynb`, were added
+after the saved runs and stay empty until a notebook is run again; the table's *Run*
+column quotes the timing cells' saved output, or, for those two notebooks, their
+introductions. No saved output holds a home folder or a user name: the one that did,
+nilearn's note in `reliability.ipynb` of the folder it found fsaverage in, reads
+`<nilearn_data>/fsaverage`, and that notebook now builds fsaverage silently in its
+first cell, as 02 and 03 do.
 
 | Notebook | What it asks | What it reads | Run |
 | --- | --- | --- | --- |
