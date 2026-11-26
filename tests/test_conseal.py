@@ -2868,3 +2868,17 @@ def test_endpoints_align_passes_the_halvings_on(grid, monkeypatch):
         [made(grid, 1), made(grid, 2)], template=0, grids=(grid, grid), halvings=2, **SMALL
     )
     assert kept == [5, 2]
+
+
+# --- the review of 23 November 2026: the kernel pair, and order with grids (A4-08, A4-09) --
+
+
+def test_the_pair_compute_returns_is_refused_where_a_kernel_goes(grid, connectome):
+    """NumPy said only "setting an array element with a sequence" (A4-08)."""
+    both = HeatKernelBuilder(grid, grid, degree=12).compute(0.05)
+    for call in (
+        lambda: connectome.q_transform(both),
+        lambda: ConSEAL(grid, grid).template([connectome, connectome.copy()], both),
+    ):
+        with pytest.raises(TypeError, match="derivative=False"):
+            call()

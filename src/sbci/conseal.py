@@ -752,7 +752,18 @@ def _sent(kernel, derivative, device):
 
 
 def _as_sparse(kernel, device="cpu"):
-    """``kernel`` as a CSR matrix on ``device``."""
+    """``kernel`` as a CSR matrix on ``device``.
+
+    The pair :meth:`HeatKernelBuilder.compute` returns, ``(kernel, derivative)``, is refused,
+    with a word on what to pass.
+    """
+    if isinstance(kernel, (tuple, list)) and any(
+        isinstance(part, KernelDerivative) for part in kernel
+    ):
+        raise TypeError(
+            "got the pair HeatKernelBuilder.compute() returns, (kernel, derivative), where a "
+            "kernel goes: pass its first item, or compute(sigma, derivative=False)"
+        )
     if _device.on_device(kernel):
         if not hasattr(kernel, "tocsr"):  # a dense CuPy array
             kernel = _device.sparse_module("gpu").csr_matrix(kernel.astype(np.float64))
