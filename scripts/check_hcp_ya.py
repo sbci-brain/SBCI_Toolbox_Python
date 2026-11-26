@@ -20,6 +20,7 @@ PyVista as well. Under ten minutes on four cores (three to eight measured).
 from __future__ import annotations
 
 import argparse
+import csv
 import sys
 import tempfile
 import time
@@ -32,6 +33,18 @@ from sbci.download import fetch_cohort, load_manifest
 
 SEED = 1234
 FAILURES = []
+
+
+def female_by_subject(manifest: Path, paths: list[Path]) -> np.ndarray:
+    """1 for a woman and 0 for a man, for the subject of each file, matched by id.
+
+    ``manifest.csv`` lists every subject with a file in the folder, which can hold more
+    than the eleven just fetched; matching its rows to the files by id, not by position,
+    keeps each subject's sex with that subject.
+    """
+    with open(manifest, newline="", encoding="utf-8") as handle:
+        sex = {row["subject"]: row["sex"] for row in csv.DictReader(handle)}
+    return np.array([sex[path.name.split("_")[0]] == "F" for path in paths], dtype=float)
 
 
 def check(name: str, passed: bool, detail: str) -> None:
@@ -200,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
     # 11. FPCA of the cohort and a local test against sex
     t = time.time()
     reduction = sbci.reduce(subjects, rank=4)
-    female = np.array([line.split(",")[1] == "F" for line in rows[1:]], dtype=float)
+    female = female_by_subject(args.out / "manifest.csv", paths)
     result = sbci.local_test(reduction.scores, female)
     check(
         "reduce and local_test",
