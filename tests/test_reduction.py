@@ -858,3 +858,35 @@ def test_the_projectors_agree_under_a_plain_inner_product_and_the_default_is_obl
         fit_basis(centred, area, rank=2, projector="euclidean")
     with pytest.raises(ValueError, match="projector is 'oblique' or 'orthogonal'"):
         reduce(list(centred), rank=1, projector="euclidean")  # reduce passes it on
+
+
+def test_score_columns_have_unit_length_and_times_the_scales_are_the_coefficients():
+    """As Reduction.scores says, under an uneven inner product, where coefficients overlap.
+
+    Each column has unit length over the training subjects; ``scores * scales`` is what the
+    fit took away from each subject, component by component, on ``psi_k psi_k'`` with
+    ``psi_k`` of unit Euclidean length, and what ``reconstruct`` adds back; held-out
+    subjects' columns need not have unit length; and a component with a scale of exactly 0
+    has a column of zeros.
+    """
+    matrices = _random_cohort()
+    n = matrices.shape[1]
+    residual = matrices.copy()
+    area = np.random.default_rng(12).uniform(0.5, 2.0, n)
+    result = fit_basis(residual, area, rank=3, seed=0, copy=False)
+    np.testing.assert_allclose(np.linalg.norm(result.scores, axis=0), 1.0, rtol=1e-12)
+    np.testing.assert_allclose(np.linalg.norm(result.basis, axis=0), 1.0, rtol=1e-12)
+    coefficients = result.scores * result.scales
+    removed = np.einsum("sk,ik,jk->sij", coefficients, result.basis, result.basis)
+    scale = np.abs(matrices).max()
+    np.testing.assert_allclose(matrices - residual, removed, rtol=0, atol=1e-12 * scale)
+    rebuilt = np.stack([result.reconstruct(i) for i in range(len(matrices))])
+    np.testing.assert_allclose(rebuilt, removed, rtol=0, atol=1e-12 * scale)
+    held_out = project(result, _random_cohort(seed=14))
+    assert np.abs(np.linalg.norm(held_out, axis=0) - 1).min() > 1e-3
+
+    one_direction = np.zeros((2, 4, 4))
+    one_direction[:, 0, 0] = 1.0, -1.0
+    with pytest.warns(RuntimeWarning, match="leaves nothing for it"):
+        empty = fit_basis(one_direction, np.ones(4), rank=2, seed=0)
+    assert empty.scales[1] == 0 and not empty.scores[:, 1].any()

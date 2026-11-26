@@ -350,6 +350,16 @@ class Reduction:
 
     Each column is the scores of the component in :attr:`basis`, so
     :func:`project` gives the training subjects these back, to rounding.
+    Each column has unit length over the training subjects -- its squares
+    sum to 1 -- and the component's size is in :attr:`scales`.
+    ``scores[i, k] * scales[k]`` is subject ``i``'s coefficient on
+    ``psi_k psi_k'``, in the units of the connectome's values, ``psi_k``
+    being column ``k`` of :attr:`basis`, of unit Euclidean length: what the
+    fit takes away from that subject for component ``k``, and what
+    :meth:`reconstruct` adds back. A component with a scale of exactly 0,
+    which the cohort leaves nothing for, has a column of zeros.
+    :func:`project` gives held-out subjects scores in the same units, which
+    need not have unit length.
     """
     scales: np.ndarray
     """``(rank,)``; the weight of each component in the fit.
