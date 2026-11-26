@@ -1165,7 +1165,7 @@ defaults, onto a template or onto one subject, took 49 to 489 iterations, 11
 minutes to 3.5 hours on eight cores before item 36; `max_iterations` caps it.
 A registration holds up to 4.6 GiB, so a cohort runs well as one registration
 a task. A V100 takes an iteration in about 1.2 s, with the CPU's iterations
-and its costs to six decimals (*Running the alignments on a GPU*). Six things
+and its costs to six decimals (*Running the alignments on a GPU*). Seven things
 to know:
 - **The defaults are the paper's step and threshold, with the iteration cap
   and kernel width of the authors' code.** Step 0.1 and threshold 1e-6, as
@@ -1173,14 +1173,14 @@ to know:
   the velocity field, as its experiments ran in the authors' fork (since 7
   October 2026); and since 11 October a heat-kernel bandwidth of 0.0027, at
   which this kernel is as narrow as the one the fork computes at the paper's
-  0.005, with a floor under the threshold, below. On 24 known warps of
+  0.005, with a cap on the threshold, below. On 24 known warps of
   sub-100307 the package now undoes 98.9%, the closest of every method on 18
   of them and tied with the closest on the six largest, where the
   paper's settings at the public code's bandwidth undid 94.3% and the paper's
   own code 95.8% (PORTING.md item 19, *The default*). Until 7 October the
   defaults were the public code's -- step 0.05, up to 100 iterations,
   threshold 1e-4, a cap of 0.2 on the gradient's norm (a step of at most 0.01
-  radians), 5% Laplacian smoothing every step, bandwidth 0.005 and no floor --
+  radians), 5% Laplacian smoothing every step, bandwidth 0.005 and no cap --
   which undid 52% to 75% of three known warps where the paper's settings
   undid 93% to 97%. The public code's settings are the `PUBLIC_*` constants
   of `sbci.conseal`, and any of them can be passed. The update is still the
@@ -1227,13 +1227,13 @@ to know:
   The exported warp keeps it as
   `lh_rigid` and `rh_rigid`; its
   vertices are the whole map.
-- **The stopping threshold is absolute, with a floor.** The public code's
+- **The stopping threshold is absolute, with a cap.** The public code's
   1e-4 is a quarter of the whole cost when two subjects are alike, and
   stopped the registration after a few iterations; the default 1e-6 lets it
   run on. A small warp's whole cost is small, so 1e-6 still stopped one early,
   0.06 to 0.09 degrees from the truth on warps under two degrees where the
   descent, run on, reaches 0.005 to 0.012. Since 11 October 2026 the
-  threshold has a floor, `relative_threshold=1e-5` of the starting cost: the
+  threshold is capped at `relative_threshold=1e-5` of the starting cost: the
   descent stops only when a step's fall is below both, which leaves two
   different subjects stopping where 1e-6 stopped them and lets a small warp
   run on (`relative_threshold=0` turns it off). On item 7's synthetic subject the public code's
@@ -1279,10 +1279,23 @@ to know:
   registering a cohort onto one subject and a difference between subjects must
   survive, pass them as they were measured, `delta=0.05, max_iterations=100,
   threshold=1e-4, step_clamp=0.2, viscosity=0.05, sigma=0.005,
-  relative_threshold=0` (PORTING.md item 7), not the clamp and smoothing
-  alone, which with the paper's step, threshold and iteration cap were never
-  measured on it. This was measured before the kernel was narrowed and the
-  floor added.
+  relative_threshold=0, halvings=0` (PORTING.md item 7), not the clamp and
+  smoothing alone, which with the paper's step, threshold and iteration cap
+  were never measured on it. This was measured before the kernel was narrowed
+  and the cap added.
+- **A step that raises the cost, or would fold a triangle, is halved and
+  tried again.** A hemisphere whose step would fold is halved on its own; a
+  step that raises the cost is halved on both hemispheres; up to
+  `halvings=5` times (`sbci.conseal.STEP_HALVINGS`), after which the
+  endpoints go back to the last state kept and the descent stops.
+  `halvings=0` stops at the first such step, as every run before PORTING.md
+  item 42 did, bit for bit; `scripts/hcp_figures.py` passes it, so the
+  figure below and those in docs/RESULTS.md come back as they were
+  published. Default runs change wherever a step would rise or fold: of 20
+  synthetic registrations at the default settings, none met a rise; the 12
+  of known warps came out the same, bit for bit, and 7 of the 8 between two
+  subjects met steps that would fold and ended 0.002% to 0.1% lower in cost
+  (PORTING.md item 42).
 
 ![Alignment with a known answer](docs/figures/alignment_recovery.png)
 
@@ -1292,7 +1305,8 @@ the undeformed subject, both through the package's smoother. Top: how far the
 endpoints still are from where they started, vertex by vertex. Bottom: the
 same as a histogram, and the cost per iteration. ENCORE, with its default
 degree-6 basis, brings the endpoints back from 1.63 to 0.20 degrees in
-ten steps; ConSEAL at its default settings to 0.02 degrees in eighty. The
+ten steps; ConSEAL at its default settings, with `halvings=0` as the descent
+ran before PORTING.md item 42, to 0.02 degrees in eighty. The
 reference has to go through the same smoother as the deformed copy, and the
 warp has to be one a smoothed density can see; PORTING.md item 7 shows what
 happens otherwise.*

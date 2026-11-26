@@ -238,7 +238,11 @@ def oracle(subject):
         if reference != "stored":
             continue
         t = time.time()
-        conseal = sbci.endpoints_align([subject, probe.deformed], template=0, max_iterations=60)
+        # halvings=0: the descent PORTING.md item 7 recorded, before item 42 halved a step
+        # that would raise the cost or fold
+        conseal = sbci.endpoints_align(
+            [subject, probe.deformed], template=0, max_iterations=60, halvings=0
+        )
         back = endpoint_positions(conseal.aligned_endpoints(1))
         after = np.r_[angles(probe.original[0], back[0]), angles(probe.original[1], back[1])]
         log(

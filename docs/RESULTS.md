@@ -341,8 +341,9 @@ through the package's smoother. ENCORE, searching its default degree-6 basis,
 undoes 88% of the displacement in ten steps: the endpoints come back from
 1.63 to 0.20 degrees, and the cost falls to 0.155 of its start. ConSEAL, at
 its default settings -- the paper's step and stopping threshold, with the
-iteration cap and kernel width of the authors' code and a floor under the
-threshold (PORTING.md item 19) -- brings them to within
+iteration cap and kernel width of the authors' code and a cap on the
+threshold (PORTING.md item 19), with `halvings=0` as the descent ran before
+PORTING.md item 42 -- brings them to within
 0.02 degrees, 99%, in eighty iterations. The figure shows, vertex by
 vertex, how far the endpoints still are from where they started. Two rules
 this test taught, measured in PORTING.md item 7: build every density from the
@@ -380,9 +381,9 @@ public code's regularization.
 the cohort, with every density from the package's smoother, the subjects grow
 more alike: the mean correlation between two subjects' connectomes rises from
 0.7163 to 0.7615 after ten ENCORE iterations and to 0.7900 after thirty ConSEAL
-iterations at its defaults, and the cost falls for every subject, ConSEAL's
-still falling when the thirty stop it. (At its defaults before 11 October
-2026, the public code's bandwidth and no floor under the stopping threshold,
+iterations at its defaults with `halvings=0`, and the cost falls for every
+subject, ConSEAL's still falling when the thirty stop it. (At its defaults before 11 October
+2026, the public code's bandwidth and no cap on the stopping threshold,
 ConSEAL reached 0.784; PORTING.md item 19.) Each method registers onto its
 own Karcher median; ConSEAL's sits 21 to 25 degrees from every subject, as
 its own kernel measures them (PORTING.md item 21; 17 to 20, and 0.4 from the

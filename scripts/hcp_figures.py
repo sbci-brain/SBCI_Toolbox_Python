@@ -299,8 +299,10 @@ def alignment_recovery(out: Path, subject, experiment: dict | None = None) -> No
     after_encore, trace = experiment["after_encore"], experiment["trace"]
 
     t = time.time()
-    # at the defaults: the paper's settings, its kernel's width and the stopping floor
-    conseal = sbci.endpoints_align([subject, experiment["deformed"]], template=0)
+    # at the defaults: the paper's settings, its kernel's width and the stopping floor; with
+    # halvings=0, the descent as it ran for the published figure, before PORTING.md item 42
+    # halved a step that would raise the cost or fold (drop it for today's default)
+    conseal = sbci.endpoints_align([subject, experiment["deformed"]], template=0, halvings=0)
     back = endpoint_positions(conseal.aligned_endpoints(1))
     after_conseal = np.r_[angles(original[0], back[0]), angles(original[1], back[1])]
     print(
@@ -663,8 +665,9 @@ def cohort_figures(out: Path, subjects, conseal: bool = True, device: str = "cpu
         lh, rh = default_grids()
         carriers = [EndpointConnectome.from_endpoints(s.endpoints, lh, rh) for s in subjects]
         t = time.time()
-        # at the defaults, up to thirty iterations a subject
-        registration = sbci.endpoints_align(carriers, max_iterations=30, device=device)
+        # at the defaults, up to thirty iterations a subject; halvings=0 as the published
+        # figure ran, before PORTING.md item 42 halved a step that would rise or fold
+        registration = sbci.endpoints_align(carriers, max_iterations=30, device=device, halvings=0)
         print(
             "  ConSEAL iterations per subject: "
             + ", ".join(str(len(trace) - 1) for trace in registration.costs),

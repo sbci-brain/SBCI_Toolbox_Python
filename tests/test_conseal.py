@@ -1621,7 +1621,8 @@ def test_a_rolled_back_step_is_not_reported_and_its_refusals_still_count(
     """The callback was told the cost of a step then undone, and its refusal was forgotten.
 
     And undoing the first step carried the endpoints through the identity, which moves them,
-    rather than back to where they started.
+    rather than back to where they started. Here the step and each of its five halvings
+    raise the cost, so the step goes.
     """
     import sbci.conseal as conseal
 
@@ -1635,15 +1636,17 @@ def test_a_rolled_back_step_is_not_reported_and_its_refusals_still_count(
         calls["fold"] += 1  # calls 1 and 2 are the constructors' orientation checks
         return True if calls["fold"] == 3 else real_fold(vertices, faces)
 
-    def raised_by_the_first_step(self, difference):
-        calls["cost"] += 1  # call 1 is the starting cost, call 2 the first step's
-        return real_cost(self, difference) + (1.0 if calls["cost"] == 2 else 0.0)
+    def raised_by_every_try_of_the_first_step(self, difference):
+        calls["cost"] += 1  # call 1 is the starting cost, calls 2 to 7 the first step's tries
+        return real_cost(self, difference) + (1.0 if 2 <= calls["cost"] <= 7 else 0.0)
 
     monkeypatch.setattr(conseal, "triangles_fold", refuse_the_first_left_step)
-    monkeypatch.setattr(ConSEAL, "cost", raised_by_the_first_step)
-    lh, rh, costs, warped = ConSEAL(grid, grid, max_iterations=5).register(
+    monkeypatch.setattr(ConSEAL, "cost", raised_by_every_try_of_the_first_step)
+    engine = ConSEAL(grid, grid, max_iterations=5)
+    lh, rh, costs, warped = engine.register(
         connectome, moved, k, dk, callback=lambda i, c: seen.append((i, c))
     )
+    assert engine.halvings == 5 and calls["cost"] == 7  # the step and its five halvings
     assert len(costs) == 1 and seen == []  # the step was taken, raised the cost, and went
     assert (lh.rejected, rh.rejected) == (1, 0)  # the left half was refused all the same
     np.testing.assert_array_equal(rh.vertices, grid.vertices)
@@ -1673,7 +1676,8 @@ def known_deformation(grid, connectome):
 def test_a_step_refused_on_both_sides_ends_the_registration(grid, connectome, kernel, monkeypatch):
     """At threshold 0 the same refused pair of steps was taken again until max_iterations.
 
-    It ends at once, before the endpoints are carried anywhere.
+    It ends once the step, halved five times, is still refused on both sides, before the
+    endpoints are carried anywhere.
     """
     import sbci.conseal as conseal
 
@@ -1697,7 +1701,7 @@ def test_a_step_refused_on_both_sides_ends_the_registration(grid, connectome, ke
     lh, rh, costs, _ = ConSEAL(grid, grid, threshold=0.0, max_iterations=50).register(
         connectome, moved, k, dk
     )
-    assert len(costs) == 1 and (lh.rejected, rh.rejected) == (1, 1)
+    assert len(costs) == 1 and (lh.rejected, rh.rejected) == (6, 6)
     assert calls["warp"] == 0
 
 
@@ -1841,8 +1845,9 @@ def test_the_floor_runs_a_small_warp_on_past_the_absolute_threshold(grid, connec
 def registered(engine, fixed, moving, kernel, monkeypatch, raised=(), **options):
     """``engine.register`` with the listed calls of the cost raised by 1, and its callbacks.
 
-    Call 1 is the starting cost and call 2 the first step's; with ``init_rotation``, calls 1
-    and 2 are the rigid search's, before and after its turn, and the descent's follow.
+    Call 1 is the starting cost and call 2 the first step's; a step that raises the cost
+    is halved and tried again, a call each try. With ``init_rotation``, calls 1 and 2 are
+    the rigid search's, before and after its turn, and the descent's follow.
     """
     k, dk = kernel
     real, calls, seen = ConSEAL.cost, [0], []
@@ -1905,7 +1910,8 @@ def test_a_later_step_undone_leaves_the_endpoints_where_the_kept_steps_put_them(
     """
     moved = known_deformation(grid, connectome)
     engine = ConSEAL(grid, grid, max_iterations=10)
-    result, seen = registered(engine, connectome, moved, kernel, monkeypatch, raised=(5,))
+    # calls 5 to 10: the fourth step and its five halvings
+    result, seen = registered(engine, connectome, moved, kernel, monkeypatch, raised=range(5, 11))
     assert len(result[2]) == 4  # three steps kept; the fourth raised the cost and was undone
     assert_consistent(engine, connectome, moved, kernel, result, seen)
 
@@ -1915,7 +1921,7 @@ def test_a_turn_kept_survives_an_undone_first_step(grid, connectome, kernel, mon
     moving = turned(connectome)
     engine = ConSEAL(grid, grid, max_iterations=5)
     result, seen = registered(
-        engine, connectome, moving, kernel, monkeypatch, raised=(4,), init_rotation=True
+        engine, connectome, moving, kernel, monkeypatch, raised=range(4, 10), init_rotation=True
     )
     lh, rh, costs, _ = result
     assert not np.array_equal(lh.rigid, np.eye(3)) and len(costs) == 1
@@ -1980,16 +1986,20 @@ def test_the_descent_stops_below_the_smaller_of_the_threshold_and_the_floor(
 
 
 def test_the_alignment_counts_the_steps_refused_on_both_hemispheres(grid, connectome, monkeypatch):
+    """Every update refused counts, a halved one too."""
     import sbci.conseal as conseal
 
     moved = known_deformation(grid, connectome)
-    real, calls = conseal.triangles_fold, [0]
+    real, calls = conseal.triangles_fold, {"made": 0, "refused": 0}
 
-    def refuse_the_right(vertices, faces):
-        calls[0] += 1  # 1 and 2 are the orientation checks; then left, right, left, ...
-        return calls[0] > 2 and calls[0] % 2 == 0 or real(vertices, faces)
+    def refuse_every_other(vertices, faces):
+        calls["made"] += 1  # 1 and 2 are the orientation checks
+        if calls["made"] > 2 and calls["made"] % 2 == 0:
+            calls["refused"] += 1
+            return True
+        return real(vertices, faces)
 
-    monkeypatch.setattr(conseal, "triangles_fold", refuse_the_right)
+    monkeypatch.setattr(conseal, "triangles_fold", refuse_every_other)
     result = endpoints_align(
         [moved],
         template=connectome,
@@ -1998,7 +2008,7 @@ def test_the_alignment_counts_the_steps_refused_on_both_hemispheres(grid, connec
         max_iterations=3,
         grids=(grid, grid),
     )
-    assert result.rejected_steps == [3]
+    assert calls["refused"] >= 3 and result.rejected_steps == [calls["refused"]]
 
 
 def test_the_clamp_caps_the_largest_step_at_its_value(grid):
@@ -2760,3 +2770,101 @@ def test_the_rigid_search_weighs_vertex_pairs_as_the_cost_does(grid):
     engine._areas = weights / weights.mean()
     lh, rh, _, _ = engine.register(fixed, moving, k, dk, init_rotation=True)
     assert degrees_apart(lh.rigid, first.T) < 1.0 and degrees_apart(rh.rigid, first.T) < 1.0
+
+
+def first_steps(engine, fixed, moving, kernel):
+    """The two hemispheres' first steps of ``engine.register(fixed, moving, ...)``."""
+    k, dk = kernel
+    q2, q2_e1, q2_e2 = moving.q_transform(k, dk)
+    difference = fixed.q_transform(k) - q2
+    n = moving.n_left
+    return [
+        engine._step(engine._gradient(difference, q2, q2_e1, q2_e2, rows, grid))
+        for rows, grid in (
+            (slice(0, n), engine.lh_grid),
+            (slice(n, moving.n_vertices), engine.rh_grid),
+        )
+    ]
+
+
+def test_a_step_that_raises_the_cost_is_halved_and_tried_again(
+    grid, connectome, kernel, monkeypatch
+):
+    """A rise ended the descent, the step undone, whatever a smaller step would do (A4-04)."""
+    moved = known_deformation(grid, connectome)
+    engine = ConSEAL(grid, grid, max_iterations=1)
+    steps = first_steps(engine, connectome, moved, kernel)
+    result, seen = registered(engine, connectome, moved, kernel, monkeypatch, raised=(2,))
+    lh, rh, costs, _ = result
+    assert len(costs) == 2 and costs[1] < costs[0]
+    np.testing.assert_array_equal(lh.velocity, 0.5 * steps[0])
+    np.testing.assert_array_equal(rh.velocity, 0.5 * steps[1])
+    assert_consistent(engine, connectome, moved, kernel, result, seen)
+
+
+def test_a_step_that_would_fold_is_halved_on_its_own_hemisphere(
+    grid, connectome, kernel, monkeypatch
+):
+    """A refused hemisphere stayed where it was for the iteration, the other moved on."""
+    import sbci.conseal as conseal
+
+    k, dk = kernel
+    moved = known_deformation(grid, connectome)
+    engine = ConSEAL(grid, grid, max_iterations=1)
+    steps = first_steps(engine, connectome, moved, kernel)
+    real, calls = conseal.triangles_fold, [0]
+
+    def refuse_the_first_left_step(vertices, faces):
+        calls[0] += 1  # 1 and 2 are the constructors' checks; 3 the left step's
+        return True if calls[0] == 3 else real(vertices, faces)
+
+    monkeypatch.setattr(conseal, "triangles_fold", refuse_the_first_left_step)
+    lh, rh, costs, _ = engine.register(connectome, moved, k, dk)
+    assert len(costs) == 2 and (lh.rejected, rh.rejected) == (1, 0)
+    np.testing.assert_array_equal(lh.velocity, 0.5 * steps[0])
+    np.testing.assert_array_equal(rh.velocity, steps[1])
+
+
+def test_a_step_too_long_for_the_descent_is_halved_until_it_falls(grid, connectome, kernel):
+    """At a step of 2 the first step raised the cost, and the start came back as the result.
+
+    Halved, it descends; ``halvings=0`` keeps the rule of stopping at the first rise.
+    """
+    k, dk = kernel
+    moving = turned(connectome, 6.0)
+    halved = ConSEAL(grid, grid, delta=2.0, max_iterations=200).register(connectome, moving, k, dk)
+    assert len(halved[2]) > 3 and halved[2][-1] < 0.05 * halved[2][0]
+    stopped = ConSEAL(grid, grid, delta=2.0, max_iterations=200, halvings=0).register(
+        connectome, moving, k, dk
+    )
+    assert len(stopped[2]) == 1 and not stopped[0].velocity.any()
+
+
+def test_without_halvings_a_rise_ends_the_descent_at_once(grid, connectome, kernel, monkeypatch):
+    moved = known_deformation(grid, connectome)
+    engine = ConSEAL(grid, grid, max_iterations=10, halvings=0)
+    result, seen = registered(engine, connectome, moved, kernel, monkeypatch, raised=(5,))
+    assert len(result[2]) == 4  # three steps kept; the fourth raised the cost and was undone
+    assert_consistent(engine, connectome, moved, kernel, result, seen)
+
+
+@pytest.mark.parametrize("halvings", [-1, 2.5, np.nan, True, "5"])
+def test_a_count_of_halvings_that_is_not_one_is_refused(grid, halvings):
+    with pytest.raises(ValueError, match="halvings"):
+        ConSEAL(grid, grid, halvings=halvings)
+
+
+def test_endpoints_align_passes_the_halvings_on(grid, monkeypatch):
+    kept = []
+    real = ConSEAL.__init__
+
+    def init(self, *args, **kwargs):
+        real(self, *args, **kwargs)
+        kept.append(self.halvings)
+
+    monkeypatch.setattr(ConSEAL, "__init__", init)
+    endpoints_align([made(grid, 1), made(grid, 2)], template=0, grids=(grid, grid), **SMALL)
+    endpoints_align(
+        [made(grid, 1), made(grid, 2)], template=0, grids=(grid, grid), halvings=2, **SMALL
+    )
+    assert kept == [5, 2]

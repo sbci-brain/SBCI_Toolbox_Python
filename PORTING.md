@@ -5920,6 +5920,33 @@ it is applied here on its own; this item records them as they land.
   to the refusal; labelled "none" it smooths and records "none", and the example's "none
   (...)" smooths. No script behind a published number smooths a file labelled otherwise.
 
+### ConSEAL halves a step that rises or would fold (A4-04), 26 November 2026
+
+- **The problem.** The descent stopped at the first step that raised the cost, rolled back,
+  and left a hemisphere whose step would fold where it was for that iteration, so where it
+  ended jumped with the step size: in the review's sweep on icosphere(3), `delta` 0.30 stopped
+  after one step at 0.040 of a starting 0.061, and 0.50 returned the start.
+- **The fix.** A hemisphere whose step would fold has it halved on its own, and a step that
+  raises the cost is halved on both hemispheres, up to `halvings=5` times
+  (`STEP_HALVINGS`); when the step and its halvings all fail, the endpoints go back to where
+  the kept steps put them and the descent stops. Every refused update counts in the warps'
+  `rejected`. `halvings=0` keeps the earlier rule, bit for bit, and `endpoints_align` passes
+  `halvings` on. The code behind the published ConSEAL figures, `scripts/hcp_figures.py`, and
+  `tools/encore_probe.py`, behind item 7's numbers, pass `halvings=0`, as the code behind
+  published numbers names `vcov="CR1"`, so that they come back as published; docs/RESULTS.md,
+  USAGE.md and docs/figures/README.md say so. In the same change the documents call
+  `relative_threshold` what `min()` makes it, a cap on the threshold, not a floor.
+- **Checked.** With `halvings=0`, three registrations ending on a rise, below the threshold
+  and through a refused fold give the same 18 arrays, bit for bit, as the tree before the
+  change and as 9676a9b. The review's sweep: every `delta` from 0.05 to 0.50, and 2.0 on
+  icosphere(2), now runs on and ends below 1% of its starting cost; 0.30 takes 39 steps to
+  0.00017 and 0.50 28 to 0.00022. At the default settings, 20 synthetic registrations met no
+  rise; the 12 of known warps came out the same, bit for bit, and 7 of the 8 between two
+  subjects met steps that would fold (7 to 3,189 refusals) and ended 0.002% to 0.10% lower
+  in cost, the same figures as the review's own run. `tests/test_conseal.py`, 168 passed,
+  gains six tests and counts the halved tries in the existing ones. Not run: the GPU's twin
+  tests, which need a GPU.
+
 ## Status
 
 All seven ports are done and verified, and the reviews of 5 to 7 October

@@ -245,9 +245,14 @@ DEFAULT_THRESHOLD = 1e-6
 """Stop when the cost falls by less than this between iterations: the paper's."""
 
 DEFAULT_RELATIVE_THRESHOLD = 1e-5
-"""A floor under the threshold, as a share of the cost a registration starts from: the
-descent stops when a step's fall is below both. An absolute threshold alone stops a small
-warp early, its cost being small (module docstring, item 8); the public code has none."""
+"""A cap on the threshold, as a share of the cost a registration starts from: the descent
+stops when a step lowers the cost by less than ``min(threshold, relative_threshold *
+starting cost)``. An absolute threshold alone stops a small warp early, its cost being
+small; the public code has no cap."""
+
+STEP_HALVINGS = 5
+"""How many times a step that raises the cost, or would fold a triangle, is halved and tried
+again before the descent stops (:class:`ConSEAL`)."""
 
 STEP_CLAMP = float("inf")
 """Cap on the gradient's largest per-vertex norm, before ``delta``: none, as in the paper."""
@@ -270,7 +275,7 @@ PUBLIC_VISCOSITY = 0.05
 :class:`StationaryWarp`'s own default, as the port of that class."""
 
 PUBLIC_RELATIVE_THRESHOLD = 0.0
-"""The public code's floor under the threshold: none."""
+"""The public code's cap on the threshold: none."""
 
 SQUARINGS = 6
 """Scaling-and-squaring steps in the exponential map."""
@@ -1628,10 +1633,19 @@ class ConSEAL:
         means what it does for the plain sum. Off by default to match the
         reference (item 5).
     relative_threshold
-        A floor under ``threshold``, as a share of the cost a registration
-        starts from: the descent stops when a step's fall is below both, or
-        when the cost does not fall at all. Left out, 1e-5; 0 turns it off,
-        as the public code has it.
+        A cap on ``threshold``, as a share of the cost a registration starts
+        from: the descent stops when a step lowers the cost by less than
+        ``min(threshold, relative_threshold * starting cost)``, or does not
+        lower it at all. Left out, 1e-5; 0 turns it off, as the public code
+        has it.
+    halvings
+        How many times a step that raises the cost, or would fold a
+        triangle, is halved and tried again before the descent stops: left
+        out, :data:`STEP_HALVINGS`, 5, so a step of 0.1 is tried down to
+        0.1/32. A hemisphere whose step would fold is halved on its own; a
+        step that raises the cost is halved on both. 0 stops the descent at
+        the first step that raises the cost, which is rolled back, and leaves
+        a hemisphere whose step would fold where it was for that iteration.
     device
         ``"cpu"``, or ``"gpu"`` to hold the densities and the endpoints on a
         CUDA GPU through CuPy (:mod:`sbci._device`), where the rigid search
@@ -1658,6 +1672,7 @@ class ConSEAL:
         area_weighted: bool = False,
         relative_threshold: float | None = None,
         device: str = "cpu",
+        halvings: int | None = None,
     ):
         """Fix the grids and the descent settings."""
         self.lh_grid, self.rh_grid = lh_grid, rh_grid
@@ -1674,6 +1689,10 @@ class ConSEAL:
         self.step_clamp = float(chosen(step_clamp, STEP_CLAMP))
         self.viscosity = float(chosen(viscosity, VISCOSITY))
         self.relative_threshold = float(chosen(relative_threshold, DEFAULT_RELATIVE_THRESHOLD))
+        halvings = chosen(halvings, STEP_HALVINGS)
+        if isinstance(halvings, (bool, np.bool_, str, bytes)) or not _whole(halvings):
+            raise ValueError(f"halvings must be a whole number, 0 or more; got {halvings!r}")
+        self.halvings = int(halvings)
         # NaN fails every one of these; each setting refused left the warps at the identity,
         # or stopped the descent after a step, as though the registration had converged
         for name, value, ok, needs in (
@@ -2129,13 +2148,21 @@ class ConSEAL:
         registered onward rather than reset to the locations it was built
         with; ``warped`` is that copy with its endpoints carried along, and
         ``costs`` the trace from the initial cost onward.
-        ``callback(iteration, cost)`` is called after every step kept. A step
-        refused on both hemispheres ends the registration, since the next
-        would be the same, and so does a step that leaves the cost where it
-        was; a moving connectome whose density already is the fixed one, as
-        ``endpoints_align(..., template=i)`` makes subject ``i``'s, takes no
-        step. A moving connectome with no streamlines is refused, and so is a
-        fixed density that is zero everywhere, not finite or not on the moving
+        ``callback(iteration, cost)`` is called after every step kept.
+
+        Each iteration takes a step of ``delta`` times the gradient on both
+        hemispheres. A hemisphere whose step would fold a triangle has it
+        halved, and a step that raises the cost is halved on both, up to
+        ``halvings`` times (:class:`ConSEAL`); every refusal counts in the
+        warps' ``rejected``. The descent ends when no step kept lowers the
+        cost by the threshold, or the step and its halvings all raise the
+        cost or are refused on both hemispheres, which is then undone, or
+        after ``max_iterations``. A moving connectome whose density already
+        is the fixed one, as ``endpoints_align(..., template=i)`` makes
+        subject ``i``'s, takes no step.
+
+        A moving connectome with no streamlines is refused, and so is a fixed
+        density that is zero everywhere, not finite or not on the moving
         connectome's grids, and a connectome built on other grids than this
         engine's or with barycentric weights that are not finite or do not sum
         to 1 (:data:`BARYCENTRIC_SUM`). A fixed array must be a square-root
@@ -2231,50 +2258,74 @@ class ConSEAL:
 
         # a zero starting cost leaves nothing to descend, and its share is no threshold
         iterations = self.max_iterations if costs[0] > 0 else 0
+        smallest = 0.5**self.halvings
         for iteration in range(1, iterations + 1):
-            previous = (lh_warp.copy(), rh_warp.copy())
-            gradient_lh = self._gradient(difference, q2, q2_e1, q2_e2, rows_lh, self.lh_grid)
-            gradient_rh = self._gradient(difference, q2, q2_e1, q2_e2, rows_rh, self.rh_grid)
-            applied = [
-                lh_warp.compose(self._step(gradient_lh)),
-                rh_warp.compose(self._step(gradient_rh)),
-            ]
-            if not any(applied):
-                # both steps refused leaves everything as it was, so the next iteration would
-                # take the same two steps and be refused again: stop rather than repeat them
-                break
-            moving.warp(lh_warp, rh_warp)
-            q2, q2_e1, q2_e2 = moving.q_transform(kernel, derivative)
-            difference = q1 - q2
-            costs.append(self.cost(difference))
-            improvement = costs[-2] - costs[-1]
-            # NaN compares false either way: it stops the descent rather than run it out; and
-            # a step that leaves the cost where it was stops it whatever the threshold
-            if not (improvement >= threshold and improvement > 0):
-                if not improvement >= 0:
-                    # roll back rather than return the warp that made things worse (item 4);
-                    # the refusals the step met still count
-                    refused = (lh_warp.rejected, rh_warp.rejected)
-                    lh_warp, rh_warp = previous
-                    lh_warp.rejected, rh_warp.rejected = refused
+            steps = (
+                self._step(self._gradient(difference, q2, q2_e1, q2_e2, rows_lh, self.lh_grid)),
+                self._step(self._gradient(difference, q2, q2_e1, q2_e2, rows_rh, self.rh_grid)),
+            )
+            q2 = q2_e1 = q2_e2 = difference = None  # each try makes its own
+            kept = carried = False
+            # the step, then halved while it raises the cost: up to `halvings` times
+            for halving in range(self.halvings + 1):
+                trial = (lh_warp.copy(), rh_warp.copy())
+                applied = [
+                    _compose_halved(warp, step, 0.5**halving, smallest)
+                    for warp, step in zip(trial, steps, strict=True)
+                ]
+                # the refusals count whether the step is kept or not
+                lh_warp.rejected, rh_warp.rejected = trial[0].rejected, trial[1].rejected
+                if not any(applied):
+                    # refused on both sides down to the smallest step, as any smaller would be
+                    break
+                moving.warp(*trial)
+                carried = True
+                q2 = q2_e1 = q2_e2 = difference = None
+                q2, q2_e1, q2_e2 = moving.q_transform(kernel, derivative)
+                difference = q1 - q2
+                cost = self.cost(difference)
+                if cost <= costs[-1]:  # NaN is not, and counts as a rise
+                    lh_warp, rh_warp = trial
+                    kept = True
+                    break
+            if not kept:
+                # every try raised the cost or was refused: the descent ends, and the endpoints
+                # go back to where the steps kept put them, not where the last try did
+                # (PORTING.md item 7, entry 4)
+                if carried:
                     if relocated:
                         moving.warp(lh_warp, rh_warp)
                     else:
                         moving.reset()
-                    costs.pop()
-                elif callback is not None:
-                    callback(iteration, costs[-1])
                 break
+            costs.append(cost)
             relocated = True
             if callback is not None:
-                callback(iteration, costs[-1])
+                callback(iteration, cost)
             if verbose and iteration % 10 == 0:
-                print(f"iteration {iteration}: cost {costs[-1]:.6f}")
+                print(f"iteration {iteration}: cost {cost:.6f}")
+            # a step that leaves the cost where it was ends the descent whatever the threshold
+            improvement = costs[-2] - costs[-1]
+            if not (improvement >= threshold and improvement > 0):
+                break
         if verbose:
             print(f"final cost {costs[-1]:.6f} after {len(costs) - 1} iterations")
         if isinstance(moving, EndpointConnectome) and moving.device != "cpu":
             moving = moving._to_device("cpu")  # handed back on the CPU
         return lh_warp, rh_warp, np.asarray(costs), moving
+
+
+def _compose_halved(warp: StationaryWarp, step, scale: float, smallest: float) -> bool:
+    """Compose ``scale * step`` onto ``warp``, halved while it would fold; whether one applied.
+
+    The step is halved down to ``smallest`` times itself. A step of scale 1 is
+    ``step`` itself, bit for bit.
+    """
+    while not warp.compose(scale * step):
+        if scale <= smallest:
+            return False
+        scale /= 2.0
+    return True
 
 
 # --- metrics --------------------------------------------------------------------------
@@ -2471,6 +2522,7 @@ def endpoints_align(
     verbose: bool = False,
     relative_threshold: float | None = None,
     device: str = "cpu",
+    halvings: int | None = None,
 ) -> EndpointAlignment:
     """Align a cohort by their streamline endpoints (ConSEAL).
 
@@ -2513,11 +2565,17 @@ def endpoints_align(
         V100 and 5 to 8 s on eight cores of Longleaf's AMD EPYC nodes
         (PORTING.md item 36); ``max_iterations`` caps it.
     relative_threshold
-        A floor under ``threshold`` as a share of the starting cost, 1e-5 by
-        default; 0, the public code's, turns it off (:class:`ConSEAL`). With
-        it and the narrowed kernel, a known warp of 0.8 degrees is undone to
-        0.009 degrees, where the paper's absolute threshold alone stopped at
-        0.07.
+        A cap on ``threshold`` as a share of the starting cost, 1e-5 by
+        default: the descent stops when a step lowers the cost by less than
+        ``min(threshold, relative_threshold * starting cost)``. 0, the public
+        code's, turns it off (:class:`ConSEAL`). With it and the narrowed
+        kernel, a known warp of 0.8 degrees was undone to 0.009 degrees, where
+        the paper's absolute threshold alone stopped at 0.07 (PORTING.md item
+        19, measured with ``halvings=0``).
+    halvings
+        How many times a step that raises the cost, or would fold a triangle,
+        is halved and tried again before the descent stops; 5 when left out,
+        and 0 stops at the first such step (:class:`ConSEAL`).
     init_rotation
         Search rotations per hemisphere before the diffeomorphic step: every
         rotation, to within 12.5 degrees, then polished to 1/64 degree,
@@ -2633,6 +2691,7 @@ def endpoints_align(
         area_weighted=area_weighted,
         relative_threshold=relative_threshold,
         device=device,
+        halvings=halvings,
     )
     # sent to the GPU once for every subject; on the CPU, as they are
     kernel, derivative = _sent(kernel, derivative, device)
