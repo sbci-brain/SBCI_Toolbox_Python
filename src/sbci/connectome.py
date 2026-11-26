@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from pathlib import Path
 from typing import Any
 
@@ -221,10 +222,11 @@ class ContinuousConnectome:
     def seed(self, vertex: int | None = None, region: Any = None) -> np.ndarray:
         """Connectivity profile of one seed, as a map over the surface.
 
-        Give either a ``vertex`` index, returning that vertex's density slice,
-        or a ``region``, returning the area-weighted mean of its vertices'
-        profiles, ``sum_i a_i D[i, :] / sum_i a_i`` over the region's cortical
-        vertices ``i``. A region is a boolean mask over vertices, of shape
+        Give either a ``vertex`` index, returning that vertex's density slice
+        (a vertex on the medial wall, where a valid file holds no connectivity,
+        gives a warning), or a ``region``, returning the area-weighted mean of
+        its vertices' profiles, ``sum_i a_i D[i, :] / sum_i a_i`` over the
+        region's cortical vertices ``i``. A region is a boolean mask over vertices, of shape
         ``(n_vertices,)``, or an ``(atlas, region)`` pair naming one --
         ``cc.seed(region=("Desikan", "LH_bankssts"))``. Medial-wall vertices
         in the region are left out, as :meth:`to_atlas` leaves them out: their
@@ -246,7 +248,20 @@ class ContinuousConnectome:
                 raise TypeError(f"vertex= takes an integer index, got {vertex!r}")
             if not 0 <= vertex < n:
                 raise IndexError(f"vertex {vertex} out of range for {n} vertices")
-            return self._row(int(vertex))
+            profile = self._row(int(vertex))
+            if not self.mask[vertex]:
+                held = (
+                    "its profile is all zeros"
+                    if not profile.any()
+                    else "this one holds some there, which sbci validate fails"
+                )
+                warnings.warn(
+                    f"vertex {vertex} is on the medial wall, where a valid connectome holds "
+                    "no connectivity: " + held,
+                    UserWarning,
+                    stacklevel=2,
+                )
+            return profile
 
         if isinstance(region, tuple) and len(region) == 2:
             atlas, which = region

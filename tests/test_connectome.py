@@ -60,7 +60,12 @@ def test_dense_is_symmetric_with_zero_diagonal(connectome):
 def test_seed_vertex_matches_the_dense_row(connectome):
     matrix = connectome.dense()
     for vertex in range(connectome.n_vertices):
-        np.testing.assert_allclose(connectome.seed(vertex=vertex), matrix[vertex], rtol=1e-6)
+        if connectome.mask[vertex]:
+            profile = connectome.seed(vertex=vertex)
+        else:
+            with pytest.warns(UserWarning, match="medial wall"):
+                profile = connectome.seed(vertex=vertex)
+        np.testing.assert_allclose(profile, matrix[vertex], rtol=1e-6)
 
 
 def test_seed_region_is_the_area_weighted_mean_profile(connectome):
@@ -328,3 +333,33 @@ def test_load_knows_an_exchange_file_by_the_specs_suffix(tmp_path, monkeypatch):
     for name in ("sub-x_sc.xchg.nii", "sub-x_sc.xchg.nii.gz"):
         with pytest.raises(InvalidFileError, match="is an exchange file"):
             ContinuousConnectome.load(tmp_path / name)
+
+
+# --- the review of 23 November 2026 (A1-18) ------------------------------------------------
+
+
+def test_a_vertex_seed_on_the_medial_wall_warns(connectome):
+    """seed(vertex=) on the wall returned zeros without a word; seed(region=) refuses the wall."""
+    import warnings
+
+    with pytest.warns(UserWarning, match="vertex 4 is on the medial wall.*all zeros"):
+        profile = connectome.seed(vertex=4)
+    assert not profile.any()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        connectome.seed(vertex=0)
+
+
+def test_a_wall_seed_of_a_file_with_wall_mass_says_so(dense, area, sc_metadata):
+    """A connectome that keeps mass on its wall gets no claim that the profile is zeros."""
+    from sbci.grid import to_condensed
+
+    leaky = ContinuousConnectome(
+        data=to_condensed(dense).astype(np.float32),
+        area=area,
+        mask=np.array([True, True, True, True, False]),
+        metadata=sc_metadata,
+    )
+    with pytest.warns(UserWarning, match="this one holds some there, which sbci validate fails"):
+        profile = leaky.seed(vertex=4)
+    assert profile.any()
