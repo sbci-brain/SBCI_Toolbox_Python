@@ -1350,3 +1350,50 @@ def test_what_will_not_mend_in_seconds_is_said_at_once(tmp_path, repository, mon
         False,  # the resolver's "try again": tried again
     )
     assert download._unreachable(ConnectionResetError(54, "reset")) is None  # a break
+
+
+def test_a_part_another_transfer_left_is_fetched_again_from_its_first_byte(tmp_path, repository):
+    """It was taken up, failed its SHA-256, and the error blamed the published file (A6-15)."""
+    record = repository["subjects"][1]["files"]["sc"]
+    for stale in (b"Z" * 100, b"Z" * record["bytes"]):  # cut short, or as long as the file
+        (tmp_path / "sub-B_sc.h5.part").write_bytes(stale)
+        Repository.requests, lines = [], []
+        download.fetch_cohort(tmp_path, subjects="B", modalities="sc", report=lines.append)
+        assert (tmp_path / "sub-B_sc.h5").read_bytes() == FILES[("sub-B", "sc")]
+        assert any("fetching it again from the first byte" in line for line in lines)
+        ranges = [w for p, w in Repository.requests if p.startswith("/store/")]
+        assert ranges[-1].startswith(f"bytes={record['offset']}-")  # the file from byte 0
+        assert len(ranges) == (2 if len(stale) < record["bytes"] else 1)  # the part taken up
+        (tmp_path / "sub-B_sc.h5").unlink()
+    # a part of the file itself is taken up once, and nothing more is asked
+    (tmp_path / "sub-B_fc.h5.part").write_bytes(FILES[("sub-B", "fc")][:150])
+    Repository.requests = []
+    download.fetch_cohort(tmp_path, subjects="B", modalities="fc", **QUIET)
+    assert len([p for p, _ in Repository.requests if p.startswith("/store/")]) == 1
+    # a published file that has changed is fetched once without a part, twice with one
+    name = "sc_01.tar"
+    blob = bytearray(Repository.blobs[name])
+    blob[record["offset"]] ^= 0xFF
+    Repository.blobs = dict(Repository.blobs, **{name: bytes(blob)})
+    for part in (False, True):
+        if part:
+            (tmp_path / "sub-B_sc.h5.part").write_bytes(b"Z" * 100)
+        Repository.requests = []
+        with pytest.raises(OSError, match="does not match"):
+            download.fetch_cohort(tmp_path, subjects="B", modalities="sc", **QUIET)
+        assert len([p for p, _ in Repository.requests if p.startswith("/store/")]) == 1 + part
+        assert not (tmp_path / "sub-B_sc.h5.part").exists()
+
+
+def test_a_stale_part_of_the_basis_is_fetched_again_too(tmp_path, raw):
+    """fetch_basis takes up a part as fetch_cohort does, and so is fetched again (A6-15)."""
+    name = "EV_LBO_ds_ico4_L.mat"
+    (tmp_path / f"{name}.part").write_bytes(b"Z" * 100)
+    lines = []
+    download.fetch_basis(tmp_path, report=lines.append)
+    assert (tmp_path / name).read_bytes() == BASIS[name]
+    assert any("fetching it again from the first byte" in line for line in lines)
+    assert [w for _, w in RawFiles.requests][:2] == [
+        f"bytes=100-{len(BASIS[name]) - 1}",
+        f"bytes=0-{len(BASIS[name]) - 1}",
+    ]

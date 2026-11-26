@@ -860,16 +860,43 @@ class _Dataverse:
         return written
 
 
+class _Mismatch(OSError):
+    """A file whose SHA-256 is not the one recorded for it."""
+
+
 def _verify(destination: Path, digest: str, name: str | None = None) -> None:
     """Remove ``destination`` and raise when its SHA-256 is not ``digest``; ``name`` is shown."""
     found = sha256_of(destination)
     if found != digest:
         destination.unlink(missing_ok=True)
-        raise OSError(
+        raise _Mismatch(
             f"{name or destination.name}: SHA-256 {found[:16]}... does not match the "
             f"{digest[:16]}... recorded for it; the download was removed. Try again, and if it "
             "repeats the published file has changed."
         )
+
+
+def _fetch_verified(fetch, partial: Path, size: int, digest: str, name: str, report) -> None:
+    """``fetch()`` into ``partial`` and verify it; a part left here that proves wrong, again.
+
+    A ``.part`` an earlier transfer left -- of another file, or of another version of this
+    one -- was taken up, failed its SHA-256, and the error blamed the published file. The
+    file is fetched once more from its first byte: then it is the published one, or the
+    error stands. A part longer than the file is not taken up (:func:`_transfer`).
+    """
+    taken_up = partial.is_file() and not partial.is_symlink() and 0 < partial.stat().st_size <= size
+    fetch()
+    try:
+        _verify(partial, digest, name)
+    except _Mismatch:
+        if not taken_up:
+            raise
+        report(
+            f"  {name}: the part an earlier download left here did not match it; fetching it "
+            "again from the first byte"
+        )
+        fetch()  # _verify removed the part: this transfer starts at byte 0
+        _verify(partial, digest, name)
 
 
 def fetch_cohort(
@@ -1027,8 +1054,14 @@ def _fetch_files(manifest, chosen, out, modalities, force, fetcher, transfer, re
                 if force:
                     partial.unlink(missing_ok=True)
                 source = dict(record, subject=entry["subject"], modality=modality)
-                fetch(source, partial, report)
-                _verify(partial, record["sha256"], destination.name)  # removed if it is wrong
+                _fetch_verified(  # removed if it is wrong
+                    lambda source=source, partial=partial: fetch(source, partial, report),
+                    partial,
+                    int(record["bytes"]),
+                    record["sha256"],
+                    destination.name,
+                    report,
+                )
                 partial.replace(destination)
             verified[destination] = True
     missing = [d.name for _e, _m, _r, d in wanted if not verified.get(d)]
@@ -1093,13 +1126,19 @@ def fetch_basis(out=None, force: bool = False, report: Callable[[str], None] = p
         with _owned(partial, name):
             if force:
                 partial.unlink(missing_ok=True)
-            _transfer(
-                lambda first, last, url=url, name=name: _ranged(url, first, last, name),
+            _fetch_verified(
+                lambda url=url, name=name, size=size, partial=partial: _transfer(
+                    lambda first, last: _ranged(url, first, last, name),
+                    partial,
+                    size,
+                    name,
+                    url.split("/")[2],
+                ),
                 partial,
                 size,
+                digest,
                 name,
-                url.split("/")[2],
+                report,
             )
-            _verify(partial, digest, name)
             partial.replace(destination)
     return out
