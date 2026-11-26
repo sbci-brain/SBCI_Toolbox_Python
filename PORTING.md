@@ -6207,6 +6207,41 @@ what changed.
   in a fork whose owner enabled workflows. CI gains a Python 3.11 row and a job on the
   declared minimum versions, which passes here on Python 3.10; neither has run on GitHub yet.
 
+#### ENCORE's maps and templates, ConSEAL's documents and refusals (A3-03, A3-04, A3-05, A3-06, D5, A4-06 to A4-09, A4's notes)
+
+- **The sphere maps carry a point by the ray through it (A3-04, A3-05).** `migrate_warp`,
+  `SphereMap` and `TemplateWarp.apply` used the weights of the closest point on the flat
+  face, which moves a point by the face's sag: the identity migrated to fs_LR with |J - 1| up
+  to 0.0063, and every point carried to fs_LR and back missed by up to 0.0025 degree. Each
+  point is now carried with the weights of the ray through it, which carry the identity and
+  any rotation exactly (|J - 1| 3.8e-11), and fs_LR's single-precision spheres are put back
+  on the unit sphere. On a million random points a map and its inverse undo each other to
+  rounding but for 7 to 79 points near an edge, found in the neighbouring triangle, which
+  miss by up to 2.3e-6 degree; the proposal's "to rounding" claimed more, and its test
+  bounds, at 25 times one run's figures, failed in 5 of 60 runs with the lookups rounded
+  otherwise, so each is ten times the largest figure seen, there and on OpenBLAS. The
+  registrations do not use these maps; the migration figure's known warp moves fsaverage's
+  vertices 1.584712 degrees on average, against 1.584717 (published 1.58).
+- **A warp without its grid's digest warns (D5).** A hand-built warp without its turns or
+  digest landed a median 14.8 degrees off on fs_LR, silently; it now warns, saying so, and
+  `scripts/hcp_figures.py`'s three hand-built warps carry the bundled digest, as the proposal
+  gave only one of them.
+- **align holds connectomes as stored and takes each root once (A3-06).** 242 arrays, three
+  subjects of them on ico4, are the same bits as before; on six synthetic subjects 6 square
+  roots, not 12, and a peak of 256.0 MB, not 295.6.
+- **The template's stopping length (A3-03).** The steps stop at an absolute 0.005 radian,
+  which leaves the eleven's template 0.0047 from their median and synthetic cohorts' 0.008 to
+  0.012; the documents say so, and `align(template_tolerance=)` sets the length, the default
+  bit for bit as before.
+- **ConSEAL said and guarded (A4-06 to A4-09, A4's notes).** A step added to the velocity
+  field composes it only to first order; the degree-30 truncation sets the kernel's reach (a
+  cutoff of 12.4 degrees at the default width); a template holds the template and each
+  subject's own arrays, 210 MB a subject on ico4. `compute()`'s (kernel, derivative) pair
+  where a kernel goes, and an `order=` other than the grids' own with `grids=`, are refused,
+  saying what to pass; no call in the repository makes either. The module docstring is 48
+  lines, the reference's errors entries of item 7, which a numbering note keeps followable
+  from older records.
+
 ## Status
 
 All seven ports are done and verified, and the reviews of 5 to 7 October
