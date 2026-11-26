@@ -311,8 +311,8 @@ mask's, not the FreeSurfer intracranial volume the tests above adjust for.
 Splitting families across folds raised fluid intelligence's r by 0.039 on
 average, 0.028 beyond features that cannot leak. Neither the atlas nor the
 smoothing explains the comparison with the regions: by the notebook's own
-procedure, run again with other features (job 5477801 on Longleaf,
-`paper-open-items/r8-benchmark-5477801.out`), Desikan-Killiany's 68 regions
+procedure, run again with other features (`scripts/r8_benchmark.py`, `data`
+then `predict`), Desikan-Killiany's 68 regions
 reach an AUC of 0.862 (0.813 to 0.903) for sex and HCP-MMP's 360 reach 0.880
 (0.834 to 0.922), within 0.02 of Schaefer-200, and Desikan-Killiany matrices
 counted straight from the streamline endpoints, with no smoothing, reach 0.883
