@@ -1397,3 +1397,26 @@ def test_a_stale_part_of_the_basis_is_fetched_again_too(tmp_path, raw):
         f"bytes=100-{len(BASIS[name]) - 1}",
         f"bytes=0-{len(BASIS[name]) - 1}",
     ]
+
+
+def test_a_wanted_member_that_is_no_file_comes_by_range(tmp_path, repository, monkeypatch):
+    """Served as a directory, it raised AttributeError: 'NoneType' has no 'read' (A6-11)."""
+    server = repository["release"]["server"]
+    manifest, blobs = release(FILES, server=server)
+    name = "sc_tutorial.tar"
+    blob = bytearray(blobs[name])
+    with tarfile.open(fileobj=io.BytesIO(bytes(blob))) as tar:
+        header = tar.getmember("sc/sub-A_sc.h5").offset
+    blob[header + 156 : header + 157] = tarfile.DIRTYPE  # the header says directory
+    blob[header + 148 : header + 156] = b" " * 8
+    blob[header + 148 : header + 156] = b"%06o\0 " % sum(blob[header : header + 512])
+    Repository.blobs = dict(blobs, **{name: bytes(blob)})  # the bytes at the offset unchanged
+    Repository.ids = {n: a["id"] for n, a in manifest["archives"].items()}
+    use(monkeypatch, manifest)
+    lines = []
+    written = download.fetch_cohort(tmp_path, report=lines.append)
+    assert written[0].read_bytes() == FILES[("sub-A", "sc")]
+    assert any("is not a regular file; it comes by range" in line for line in lines)
+    first = manifest["subjects"][0]["files"]["sc"]["offset"]
+    asked = [w for p, w in Repository.requests if p == f"/store/{Repository.ids[name]}"]
+    assert asked == [None, f"bytes={first}-{first + len(FILES[('sub-A', 'sc')]) - 1}"]

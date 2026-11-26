@@ -811,7 +811,8 @@ class _Dataverse:
         ``members[name] = (destination, sha256)``; each is written beside its destination,
         verified, and moved onto it. Returns the destinations written. A stream that breaks
         is reported and ends there: the files that came are kept, and the caller fetches the
-        rest by range, the one cut short from the bytes of it that came.
+        rest by range, the one cut short from the bytes of it that came. A member of a wanted
+        name that is not a regular file is passed over, and its file comes by range too.
         """
         from http.client import HTTPException
         from ssl import SSLError
@@ -825,6 +826,12 @@ class _Dataverse:
                         if info.name not in members:
                             continue
                         destination, digest = members[info.name]
+                        if not info.isreg():  # a directory or a link has no bytes to give
+                            report(
+                                f"  {info.name} in {archive} is not a regular file; it comes "
+                                "by range instead"
+                            )
+                            continue
                         partial = destination.with_name(destination.name + ".part")
                         source = stream.extractfile(info)
                         with _owned(partial, destination.name):
