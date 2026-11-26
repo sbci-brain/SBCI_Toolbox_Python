@@ -7,7 +7,7 @@ from typing import Any
 
 import numpy as np
 
-from . import grid, io, parcellation
+from . import grid, io, parcellation, spec
 from .atlas import Atlas, load_atlas
 from .errors import InvalidFileError
 from .metadata import Metadata
@@ -96,7 +96,7 @@ class ContinuousConnectome:
             if not path.exists():
                 raise FileNotFoundError(f"no such file: {path}")
             parts = io.read_hdf5(path)
-        elif suffixes.endswith((".dconn.nii", ".dconn.nii.gz")):
+        elif suffixes.endswith((spec.EXCHANGE_SUFFIX, spec.EXCHANGE_SUFFIX + ".gz")):
             raise InvalidFileError(
                 f"{path.name!r} is an exchange file, which this package writes but does "
                 "not read: the resampling to fsLR-32k is many-to-one, so it cannot be "

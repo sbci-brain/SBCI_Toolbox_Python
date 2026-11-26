@@ -314,3 +314,17 @@ def test_a_vertex_seed_takes_an_integer():
         with pytest.raises(TypeError, match="integer index"):
             cc.seed(vertex=wrong)
     np.testing.assert_array_equal(cc.seed(vertex=np.int64(3)), cc.seed(vertex=3))
+
+
+# --- the review of 23 November 2026 (A1-15) ------------------------------------------------
+
+
+def test_load_knows_an_exchange_file_by_the_specs_suffix(tmp_path, monkeypatch):
+    """spec.EXCHANGE_SUFFIX said load() refused a name ending in it, but load() spelt it out."""
+    from sbci import spec
+    from sbci.errors import InvalidFileError
+
+    monkeypatch.setattr(spec, "EXCHANGE_SUFFIX", ".xchg.nii")
+    for name in ("sub-x_sc.xchg.nii", "sub-x_sc.xchg.nii.gz"):
+        with pytest.raises(InvalidFileError, match="is an exchange file"):
+            ContinuousConnectome.load(tmp_path / name)
