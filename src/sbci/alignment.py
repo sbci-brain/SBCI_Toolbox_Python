@@ -1537,7 +1537,12 @@ class Encore:
         return _device.to_host(self._root(density))
 
     def _root(self, density):
-        """:meth:`root`, left on this engine's device."""
+        """:meth:`root`, left on this engine's device.
+
+        It works in its own float64 copy of ``density``, divided and square-rooted in
+        place, so a subject's root holds one array of the density's size beside the
+        input rather than three.
+        """
         density = _without_diagonal(density, self._xp)
         n = self._area_product.shape[0]
         if density.shape != (n, n):  # a row or column would broadcast against the areas
@@ -1547,7 +1552,8 @@ class Encore:
             raise ValueError("the density is not finite")
         if mass <= 0:
             raise ValueError("the density has no mass off its diagonal")
-        return self._xp.sqrt(density / mass)
+        density /= mass
+        return self._xp.sqrt(density, out=density)
 
     def template(self, densities, iterations: int = 100):
         """Karcher median of the square-root densities.
@@ -1658,6 +1664,19 @@ class Encore:
         every attempt fails. ``callback(iteration, cost)`` is called after
         every accepted step.
         """
+        aligned, lh_warp, rh_warp, cost, _ = self._register(
+            target, moving, target_is_root, verbose, callback
+        )
+        return aligned, lh_warp, rh_warp, cost
+
+    def _register(
+        self, target, moving, target_is_root: bool = False, verbose: bool = False, callback=None
+    ):
+        """:meth:`register`, and the cost before the first step.
+
+        Returns ``(aligned, lh_warp, rh_warp, cost, start)``, so that :func:`align`
+        takes no second root of the moving density for the first cost of its trace.
+        """
         lh_warp = SphericalWarp(self.lh_grid, self.delta)
         rh_warp = SphericalWarp(self.rh_grid, self.delta)
 
@@ -1674,7 +1693,7 @@ class Encore:
         image = source
         residual = fixed - image
         last_cost = _scalar((residual**2 * self._area_product).sum())
-        cost = last_cost
+        cost = start = last_cost
         last = (lh_warp, rh_warp)
 
         scale = 1.0  # of self.step: halved when a step fails, doubled back after a success
@@ -1728,7 +1747,7 @@ class Encore:
                 callback(iteration, cost)
 
         result = self.concon.evaluate(moving, lh_warp, rh_warp)
-        return _device.to_host(result), lh_warp, rh_warp, cost
+        return _device.to_host(result), lh_warp, rh_warp, cost, start
 
 
 def pole_rotation(vertices, tolerance: float = AXIS_CLEARANCE) -> np.ndarray:
@@ -1910,12 +1929,7 @@ def align(
             "register one connectome onto an existing template"
         )
 
-    densities = [
-        np.asarray(cc.dense(), dtype=np.float64)
-        if hasattr(cc, "dense")
-        else np.asarray(_device.to_host(cc), dtype=np.float64)  # NumPy's, or CuPy's fetched
-        for cc in cc_list
-    ]
+    densities = [_density_of(cc) for cc in cc_list]
     shapes = {d.shape for d in densities}
     if len(shapes) != 1:
         raise ValueError(f"connectomes are on different grids: {sorted(shapes)}")
@@ -1987,7 +2001,7 @@ def align(
         template = encore.template(densities, iterations=template_iterations)
     elif hasattr(template, "dense"):
         # the fixed subject: its root density on the grids the others are registered on
-        fixed = np.asarray(template.dense(), dtype=np.float64)
+        fixed = _density_of(template)
         if fixed.shape != (expected, expected):
             raise ValueError(
                 f"the template connectome is {fixed.shape}, not {expected} x {expected}"
@@ -2028,13 +2042,12 @@ def align(
     for index, density in enumerate(densities):
         if verbose:
             print(f"registering subject {index + 1} of {len(densities)}")
-        start = ((target - encore._root(density)) ** 2 * encore._area_product).sum()
-        trace = [float(start)]
+        trace = []
 
         def record(_iteration, value, trace=trace):
             trace.append(float(value))
 
-        aligned, lh_warp, rh_warp, cost = encore.register(
+        aligned, lh_warp, rh_warp, cost, start = encore._register(
             target, density, target_is_root=True, verbose=verbose, callback=record
         )
         result.warps.append(
@@ -2050,5 +2063,23 @@ def align(
         )
         result.aligned.append(aligned)
         result.costs.append(float(cost))
-        result.traces.append(np.asarray(trace))
+        result.traces.append(np.asarray([float(start), *trace]))
     return result
+
+
+def _density_of(connectome):
+    """A connectome's dense matrix, as :func:`align` holds it.
+
+    A :class:`~sbci.ContinuousConnectome` is held in its stored float32, 105 MB on ico4
+    where a float64 copy took 210: every step that computes with it, :meth:`Encore._root`
+    and :meth:`Encore.register`, takes its own float64 copy, which holds float32 values
+    exactly, so the results are the same bits. Anything else -- an object with ``dense()``,
+    or a NumPy or CuPy array -- is taken in float64.
+    """
+    from .connectome import ContinuousConnectome
+
+    if isinstance(connectome, ContinuousConnectome):
+        return connectome.dense()
+    if hasattr(connectome, "dense"):
+        return np.asarray(connectome.dense(), dtype=np.float64)
+    return np.asarray(_device.to_host(connectome), dtype=np.float64)  # NumPy's, or CuPy's fetched

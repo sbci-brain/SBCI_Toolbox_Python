@@ -2095,3 +2095,73 @@ def test_evaluate_gives_none_of_the_mass_moved_onto_the_diagonal_back():
     on_diagonal = (np.diagonal(kept) * concon.areas**2).sum() / mass
     lost = 1 - (evaluated * concon.area_product).sum() / mass
     assert 0.01 < on_diagonal < 0.03 and on_diagonal > 0.8 * lost
+
+
+# --- the review of 23 November 2026, A3-06 ---------------------------------------------
+
+
+def test_each_subjects_root_is_taken_once_to_register_it(monkeypatch):
+    """The first cost of a trace is the registration's own, from the root it computes.
+
+    align took a second root of every subject for that first cost, a density-sized
+    computation each.
+    """
+    grid, densities = six_subjects(5)
+    encore = Encore(grid, grid)
+    template = encore.template(densities)
+    calls = []
+    original = Encore._root
+
+    def counted(self, density):
+        calls.append(density.shape)
+        return original(self, density)
+
+    monkeypatch.setattr(Encore, "_root", counted)
+    result = align(densities, template=template, grids=(grid, grid), max_iterations=2)
+    assert len(calls) == len(densities)
+    monkeypatch.undo()
+    for density, trace in zip(densities, result.traces, strict=True):
+        assert trace[0] == ((template - encore.root(density)) ** 2 * encore.area_product).sum()
+
+
+def test_connectomes_are_held_at_their_stored_precision(sc_metadata):
+    """A connectome's float32 matrix is held as it is, not copied to float64 at the start.
+
+    Every step that computes with it takes its own float64 copy, which holds float32
+    values exactly, so the connectomes align as their float64 matrices do, bit for bit;
+    a float64 copy of every subject, made at the start, held twice the memory.
+    """
+    import tracemalloc
+
+    from sbci.connectome import ContinuousConnectome
+    from sbci.grid import to_condensed
+
+    grid, densities = six_subjects(5)
+    n = 2 * grid.n_vertices
+    area = np.concatenate([grid.areas, grid.areas])
+    connectomes, matrices = [], []
+    for density in densities + densities[:2]:
+        connectome = ContinuousConnectome(
+            data=to_condensed(density / (area @ density @ area)).astype(np.float32),
+            area=area,
+            mask=np.ones(n, dtype=bool),
+            metadata=sc_metadata,
+        )
+        connectomes.append(connectome)
+        matrices.append(connectome.dense().astype(np.float64))
+    template = Encore(grid, grid).template(matrices[:4])
+    peaks, results = [], []
+    for given in (matrices, connectomes):
+        tracemalloc.start()
+        results.append(align(given, template=template, grids=(grid, grid), max_iterations=1))
+        peaks.append(tracemalloc.get_traced_memory()[1])
+        tracemalloc.stop()
+    for a, b in zip(results[0].warps, results[1].warps, strict=True):
+        np.testing.assert_array_equal(a.lh_vertices, b.lh_vertices)
+        np.testing.assert_array_equal(a.rh_jacobian, b.rh_jacobian)
+    np.testing.assert_array_equal(results[0].costs, results[1].costs)
+    np.testing.assert_array_equal(np.stack(results[0].aligned), np.stack(results[1].aligned))
+    # the float64 matrices were made before; the connectomes' are made inside align, at half
+    # their float64 size each (a float64 copy of each would be one each, and more besides)
+    held = (peaks[1] - peaks[0]) / (len(connectomes) * n * n * 8)
+    assert held < 0.75, held
