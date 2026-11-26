@@ -1093,3 +1093,72 @@ def test_a_filesystem_without_locks_warns_and_goes_on(tmp_path, repository, monk
     with download._owned(held / "sub-B_sc.h5.part", "sub-B_sc.h5"):
         with pytest.raises(OSError, match="another download is writing sub-B_sc.h5"):
             download.fetch_cohort(tmp_path / "held", subjects="B", modalities="sc", **QUIET)
+
+
+def test_nothing_is_written_through_a_link_planted_in_the_folder(tmp_path, repository):
+    """The .part, DATA_USE.txt and the lock followed links: bytes went outside (A6-16)."""
+    victim = tmp_path / "victim.txt"
+    victim.write_text("my notes\n" * 10)
+    out = tmp_path / "out"
+    out.mkdir()
+    for planted in ("DATA_USE.txt", "sub-B_sc.h5.part", "sub-B_sc.h5.part.lock"):
+        (out / planted).symlink_to(victim)
+        before = len(Repository.requests)
+        with pytest.raises(OSError, match=f"{planted} is a symbolic link"):
+            download.fetch_cohort(out, subjects="B", modalities="sc", **QUIET)
+        assert victim.read_text() == "my notes\n" * 10
+        assert len(Repository.requests) == before  # refused before anything was asked for
+        (out / planted).unlink()
+    (out / "manifest.csv").unlink(missing_ok=True)  # written by the refused runs
+    (out / "manifest.csv").symlink_to(victim)  # a link where the table goes is left alone
+    (out / "sub-B_fc.h5").symlink_to(victim)  # a link where a file goes is replaced, not written
+    download.fetch_cohort(out, subjects="B", **QUIET)
+    assert victim.read_text() == "my notes\n" * 10
+    assert (out / "manifest.csv").is_symlink()
+    assert not (out / "sub-B_fc.h5").is_symlink()
+    assert (out / "sub-B_fc.h5").read_bytes() == FILES[("sub-B", "fc")]
+    copy = tmp_path / "copy"  # a link to a good copy, as a lab's, is read and kept
+    copy.mkdir()
+    (copy / "sub-B_sc.h5").symlink_to(out / "sub-B_sc.h5")
+    before = len(Repository.requests)
+    download.fetch_cohort(copy, subjects="B", modalities="sc", **QUIET)
+    assert (copy / "sub-B_sc.h5").is_symlink() and len(Repository.requests) == before
+
+
+def test_a_link_put_there_between_the_look_and_the_open_is_refused(tmp_path, monkeypatch):
+    """O_NOFOLLOW makes the open itself refuse a link the look did not see (A6-16)."""
+    import os
+
+    if not hasattr(os, "O_NOFOLLOW"):
+        pytest.skip("no O_NOFOLLOW on this system")
+    victim = tmp_path / "victim.txt"
+    victim.write_text("my notes\n")
+    link = tmp_path / "sub-B_sc.h5.part"
+    link.symlink_to(victim)
+    looks, real = [], download._no_link
+
+    def the_first_look_sees_nothing(path):
+        looks.append(path)
+        if len(looks) > 1:
+            real(path)
+
+    monkeypatch.setattr(download, "_no_link", the_first_look_sees_nothing)
+    with pytest.raises(OSError, match="is a symbolic link"):
+        download._open_writable(link, os.O_WRONLY | os.O_CREAT | os.O_APPEND)
+    assert victim.read_text() == "my notes\n" and len(looks) == 2
+
+
+def test_what_the_download_writes_keeps_the_mode_open_gives(tmp_path):
+    """Made with 0o644 whatever the umask, a shared folder's files lost the group's write."""
+    import os
+
+    old = os.umask(0o002)
+    try:
+        download._write_text(tmp_path / "DATA_USE.txt", "terms\n")
+        with open(tmp_path / "plain.txt", "w", encoding="utf-8") as handle:
+            handle.write("terms\n")
+    finally:
+        os.umask(old)
+    for name in ("DATA_USE.txt", "plain.txt"):
+        assert (tmp_path / name).stat().st_mode & 0o777 == 0o664
+    assert (tmp_path / "DATA_USE.txt").read_bytes() == (tmp_path / "plain.txt").read_bytes()

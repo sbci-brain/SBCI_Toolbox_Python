@@ -14,7 +14,10 @@ A file comes as a range request for its own bytes inside its archive, so one sub
 about 90 MB whichever archive holds it, and a transfer cut part way is taken up where it
 stopped. An archive whose files are all wanted, and none of them here yet, is read whole as
 one stream instead, its files split off as they pass; if that stream breaks, the files it
-had not yet given come by range.
+had not yet given come by range. Nothing is written through a symbolic link in the download
+folder: a link where a part, its lock or ``DATA_USE.txt`` would be written is refused, one
+named ``manifest.csv`` is left as it is, and one where a file goes is kept if it points at
+that file, verified, and is otherwise replaced by the file, its target left alone.
 
 The files are redistributed under the WU-Minn HCP Consortium Open Access Data Use Terms.
 Downloading needs those terms accepted once on the machine -- ``sbci download`` asks, or
@@ -257,7 +260,8 @@ def _write_manifest_copy(manifest: dict, out: Path, report, verified: dict) -> N
     A file counts if it is the index's: ``verified[path]``, where this download checked
     its SHA-256, and otherwise of the size the index gives it. A subject was listed for
     a file of its name alone, an empty or a stale one. Rewritten as subjects arrive; a
-    table of another making under that name is left alone.
+    table of another making under that name is left alone, as is a symbolic link there,
+    which is never written through.
     """
 
     def here(entry, modality) -> bool:
@@ -273,6 +277,9 @@ def _write_manifest_copy(manifest: dict, out: Path, report, verified: dict) -> N
     header = ",".join(columns) + "\n"
     text = header + "".join(",".join(str(e.get(c, "")) for c in columns) + "\n" for e in present)
     path = out / "manifest.csv"
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        report(f"  {path} is not a file sbci wrote; left as it is")
+        return
     if path.exists():
         old = path.read_text(encoding="utf-8")
         if old == text:
@@ -280,11 +287,14 @@ def _write_manifest_copy(manifest: dict, out: Path, report, verified: dict) -> N
         if not old.startswith(header):
             report(f"  {path} is a table sbci did not write; left as it is")
             return
-    path.write_text(text, encoding="utf-8")
+    _write_text(path, text)
 
 
 def _write_data_use(manifest: dict, out: Path, report) -> None:
-    """``DATA_USE.txt`` beside the files: the terms, and the dataset they came from."""
+    """``DATA_USE.txt`` beside the files: the terms, and the dataset they came from.
+
+    A symbolic link under that name is refused, not written through.
+    """
     terms = manifest.get("data_use")
     if not terms:
         return
@@ -298,8 +308,9 @@ def _write_data_use(manifest: dict, out: Path, report) -> None:
         if release.get("citation"):
             terms += f"Cite it as: {release['citation']}\n"
     notice = out / "DATA_USE.txt"
-    if not notice.exists() or notice.read_text(encoding="utf-8") != terms:
-        notice.write_text(terms, encoding="utf-8")
+    _no_link(notice)
+    if not notice.is_file() or notice.read_text(encoding="utf-8") != terms:
+        _write_text(notice, terms)
     report(f"  these data come with terms of use: read {notice}")
 
 
@@ -313,6 +324,49 @@ _NO_LOCKS = frozenset(
 )
 #: Folders already warned that they keep no locks: the warning comes once for each.
 _UNLOCKED: set = set()
+
+
+def _no_link(path: Path) -> None:
+    """Refuse a symbolic link at ``path``: in a download folder it could point at any file."""
+    if path.is_symlink():
+        raise OSError(
+            f"{path} is a symbolic link, and sbci writes through no link in a download folder, "
+            "where one could point at any file; remove it and run the download again"
+        )
+
+
+def _open_writable(path: Path, flags: int) -> int:
+    """``os.open(path, flags)`` to write, refusing a symbolic link there, one put there even now.
+
+    ``O_NOFOLLOW`` makes the open itself fail on a link, where the system has it (POSIX;
+    Windows has not, and only the look before the open guards there). The file is made as
+    ``open()`` makes one, 0o666 less the umask, so a shared folder keeps its group's rights,
+    and in binary on Windows, where ``os.open`` is text unless told.
+    """
+    _no_link(path)
+    flags |= getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        return os.open(path, flags, 0o666)
+    except OSError:
+        _no_link(path)  # a link made between the look and the open
+        raise
+
+
+def _write_text(path: Path, text: str) -> None:
+    """Write ``text`` to ``path`` as ``Path.write_text`` does, but never through a symbolic link."""
+    fd = _open_writable(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        handle.write(text)
+
+
+def _open_sidecar(lock: Path):
+    """The lock's sidecar, open as ``open(lock, "a+")`` opens it, but never through a link."""
+    fd = _open_writable(lock, os.O_RDWR | os.O_CREAT | os.O_APPEND)
+    try:
+        return os.fdopen(fd, "a+")
+    except BaseException:
+        os.close(fd)
+        raise
 
 
 def _lock(handle, partial: Path, name: str) -> bool:
@@ -370,10 +424,11 @@ def _owned(partial: Path, name: str):
     advisory, on a sidecar beside the part, held while the part is written, verified and
     moved onto its destination; the sidecar goes with it. A download that cannot take the
     lock is told whose it is. On a filesystem that keeps no locks the download goes on
-    without one, with a warning (:func:`_lock`).
+    without one, with a warning (:func:`_lock`). The sidecar is never opened through a
+    symbolic link.
     """
     lock = partial.with_name(partial.name + ".lock")
-    handle = open(lock, "a+")
+    handle = _open_sidecar(lock)
     try:
         _lock(handle, partial, name)
     except BaseException:
@@ -393,6 +448,8 @@ def _transfer(opener, destination: Path, size: int, name: str, where: str) -> No
     checked to be those. A connection cut part way may raise ``IncompleteRead``, an
     HTTPException and no OSError, or end the response early without a word; either way the
     next try takes up from the bytes that came, up to :data:`ATTEMPTS` tries.
+    ``destination`` is never written through a symbolic link: one there is refused before
+    the request.
     """
     from http.client import HTTPException
     from ssl import SSLError
@@ -400,6 +457,7 @@ def _transfer(opener, destination: Path, size: int, name: str, where: str) -> No
 
     last = None
     for attempt in range(1, ATTEMPTS + 1):
+        _no_link(destination)
         have = destination.stat().st_size if destination.exists() else 0
         if have > size:
             destination.unlink()
@@ -408,7 +466,8 @@ def _transfer(opener, destination: Path, size: int, name: str, where: str) -> No
             return
         try:
             with opener(have, size - 1) as response:
-                with open(destination, "ab") as handle:
+                fd = _open_writable(destination, os.O_WRONLY | os.O_CREAT | os.O_APPEND)
+                with os.fdopen(fd, "ab") as handle:
                     while block := response.read(CHUNK):
                         handle.write(block)
         except (HTTPException, URLError, TimeoutError, ConnectionError, SSLError) as error:
@@ -619,7 +678,8 @@ class _Dataverse:
                         partial = destination.with_name(destination.name + ".part")
                         source = stream.extractfile(info)
                         with _owned(partial, destination.name):
-                            with open(partial, "wb") as handle:
+                            fd = _open_writable(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+                            with os.fdopen(fd, "wb") as handle:
                                 while block := source.read(CHUNK):
                                     handle.write(block)
                             _verify(partial, digest, destination.name)
