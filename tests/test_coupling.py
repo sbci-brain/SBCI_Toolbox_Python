@@ -497,3 +497,210 @@ def test_a_vertex_whose_label_is_nan_has_no_local_coupling():
     labels[:5] = np.nan
     coupled = local_coupling(sc + sc.T, fc + fc.T, labels, min_area=3)
     assert np.isnan(coupled[:5]).all() and np.isfinite(coupled[5:]).all()
+
+
+# --- the review of 23 November 2026: coupling a block of rows at a time (A1-16) -----------
+
+
+def _whole(sc, fc, triangular, clear):
+    """Both matrices prepared whole, as the package prepared them before it read blocks."""
+    sc, fc = np.array(sc, dtype=np.float64), np.array(fc, dtype=np.float64)
+    if triangular:
+        sc, fc = sc + sc.T, fc + fc.T
+    if clear or triangular:
+        np.fill_diagonal(sc, 0.0)
+        np.fill_diagonal(fc, 0.0)
+    else:
+        undefined = np.isnan(np.diagonal(sc)) | np.isnan(np.diagonal(fc))
+        sc[undefined, undefined] = 0.0
+        fc[undefined, undefined] = 0.0
+    return sc, fc
+
+
+def _usable_whole(sc, fc):
+    """The usable vertices, judged on the whole matrices."""
+    from sbci.coupling import _nonconstant
+
+    def nan_throughout(matrix):
+        off = ~np.eye(matrix.shape[0], dtype=bool)
+        return np.all(np.isnan(matrix) | ~off, axis=0)
+
+    present = ~nan_throughout(fc) & ~nan_throughout(sc)
+    if present.all():
+        return _nonconstant(fc) & _nonconstant(sc)
+    usable = np.zeros(sc.shape[0], dtype=bool)
+    block = np.ix_(present, present)
+    usable[present] = _nonconstant(fc[block]) & _nonconstant(sc[block])
+    return usable
+
+
+def _as_on_the_whole_matrices(form, sc, fc, labels=None, triangular=False, min_area=MIN_AREA):
+    """Each form as the package computed it before A1-16: on the whole usable block at once."""
+    from sbci.coupling import _cosine_rows, _pearson_rows
+
+    sc, fc = _whole(sc, fc, triangular, clear=form != "global")
+    usable = _usable_whole(sc, fc)
+    out = np.full(sc.shape[0], np.nan)
+    if not usable.any():
+        return out
+    block = np.ix_(usable, usable)
+    sc_u, fc_u = sc[block], fc[block]
+    if form == "global":
+        out[usable] = _cosine_rows(sc_u, fc_u)
+    elif form == "discrete":
+        out[usable] = _pearson_rows(sc_u, fc_u)
+    else:
+        labels_u = np.asarray(labels).ravel()[usable]
+        result = np.full(sc_u.shape[0], np.nan)
+        for region in np.unique(labels_u):
+            member = labels_u == region
+            if member.sum() >= min_area:
+                result[member] = _cosine_rows(
+                    sc_u[np.ix_(member, member)], fc_u[np.ix_(member, member)]
+                )
+        out[usable] = result
+    return out
+
+
+def _reference(form, sc, fc, labels=None, triangular=False, min_area=MIN_AREA):
+    """Each form's definition on whole matrices, row by row: what the blocks have to meet."""
+    sc, fc = _whole(sc, fc, triangular, clear=form != "global")
+    usable = _usable_whole(sc, fc)
+    out = np.full(sc.shape[0], np.nan)
+    index = np.flatnonzero(usable)
+    block_sc, block_fc = sc[np.ix_(usable, usable)], fc[np.ix_(usable, usable)]
+
+    def cosine(a, b):
+        norms = np.linalg.norm(a) * np.linalg.norm(b)
+        return a @ b / norms if norms > 0 else np.nan
+
+    for k, vertex in enumerate(index):
+        a, b = block_sc[k], block_fc[k]
+        if form == "global":
+            out[vertex] = cosine(a, b)
+        elif form == "discrete":
+            out[vertex] = cosine(a - a.mean(), b - b.mean())
+        else:
+            member = labels[index] == labels[vertex]
+            if member.sum() >= min_area:
+                out[vertex] = cosine(a[member], b[member])
+    return out
+
+
+def _awkward_pair(n, seed):
+    """Random symmetric matrices with what the forms handle apart: empty, constant and NaN rows."""
+    rng = np.random.default_rng(seed)
+    sc, fc = rng.random((n, n)), np.tanh(rng.standard_normal((n, n)))
+    sc, fc = (sc + sc.T) / 2, (fc + fc.T) / 2
+    np.fill_diagonal(sc, 0.0)
+    np.fill_diagonal(fc, 0.0)
+    sc[3, :] = sc[:, 3] = 0.0  # a vertex without SC
+    fc[5, :] = fc[:, 5] = 0.25  # FC constant off the diagonal
+    sc[7, :] = sc[:, 7] = fc[7, :] = fc[:, 7] = np.nan  # an empty region, as to_atlas gives it
+    sc[9, 9] = fc[9, 9] = np.nan  # a one-vertex region's undefined self-pair
+    return sc, fc
+
+
+def _three_forms(sc, fc, labels, triangular, min_area):
+    return (
+        ("global", global_coupling(sc, fc, triangular=triangular)),
+        ("discrete", discrete_coupling(sc, fc, triangular=triangular)),
+        ("region", local_coupling(sc, fc, labels, min_area=min_area, triangular=triangular)),
+    )
+
+
+@pytest.mark.parametrize("block", [1, 3, 7, 256])
+@pytest.mark.parametrize("triangular", [False, True])
+def test_reading_blocks_of_rows_changes_nothing(monkeypatch, block, triangular):
+    """The blocks give each form's definition on the whole matrices, NaN pattern and all."""
+    from sbci import coupling
+
+    monkeypatch.setattr(coupling, "BLOCK", block)
+    n = 40
+    sc, fc = _awkward_pair(n, seed=block)
+    if triangular:
+        sc, fc = np.triu(np.nan_to_num(sc)), np.triu(np.nan_to_num(fc))
+    labels = np.repeat([0, 1, 2, 3], n // 4)
+    for form, got in _three_forms(sc, fc, labels, triangular, min_area=3):
+        expected = _reference(form, sc, fc, labels, triangular, min_area=3)
+        np.testing.assert_array_equal(np.isnan(got), np.isnan(expected), err_msg=form)
+        np.testing.assert_allclose(got, expected, rtol=1e-12, atol=1e-15, err_msg=form)
+
+
+@pytest.mark.parametrize("block", [1, 64, 256])
+@pytest.mark.parametrize("triangular", [False, True])
+def test_blocks_give_the_whole_matrix_computation_to_the_bit(monkeypatch, block, triangular):
+    """Every row is summed as it was on the whole matrices: the results are the same bits.
+
+    Selecting a block's columns with ``block[:, keep]`` lays the result out column by
+    column, which sums each row in another order and moved it by up to 5e-15.
+    """
+    from sbci import coupling
+
+    monkeypatch.setattr(coupling, "BLOCK", block)
+    n = 300
+    sc, fc = _awkward_pair(n, seed=11)
+    if triangular:
+        sc, fc = np.triu(np.nan_to_num(sc)), np.triu(np.nan_to_num(fc))
+    labels = np.repeat([0, 1, 2, 3], n // 4)
+    for form, got in _three_forms(sc, fc, labels, triangular, min_area=3):
+        expected = _as_on_the_whole_matrices(form, sc, fc, labels, triangular, min_area=3)
+        np.testing.assert_array_equal(got, expected, err_msg=form)
+
+
+def test_the_arrays_given_are_left_as_they_were():
+    sc, fc = _awkward_pair(20, seed=2)
+    before = sc.copy(), fc.copy()
+    for compute in (
+        global_coupling,
+        discrete_coupling,
+        lambda a, b, **k: local_coupling(a, b, np.ones(20), min_area=2, **k),
+    ):
+        compute(sc, fc)
+        compute(sc, fc, triangular=True)
+        np.testing.assert_array_equal(sc, before[0])
+        np.testing.assert_array_equal(fc, before[1])
+
+
+def test_a_connectome_pair_couples_from_its_stored_triangles_as_from_its_matrices():
+    """The rows built from the stored triangle are the dense matrix's rows: the same bits."""
+    import sbci
+
+    sc, fc = sbci.example("sc"), sbci.example("fc")
+    labels = sbci.load_atlas("Desikan").labels
+    sc_dense, fc_dense = sc.dense(np.float64), fc.dense(np.float64)
+    np.testing.assert_array_equal(sc.coupling(fc), global_coupling(sc_dense, fc_dense))
+    np.testing.assert_array_equal(
+        sc.coupling(fc, scope="discrete"), discrete_coupling(sc_dense, fc_dense)
+    )
+    np.testing.assert_array_equal(
+        sc.coupling(fc, scope="region", labels=labels), local_coupling(sc_dense, fc_dense, labels)
+    )
+
+
+def test_coupling_holds_no_dense_matrix():
+    """sc.coupling(fc) peaked at 1.8 GB, expanding both matrices and copying them twice more."""
+    import tracemalloc
+
+    import sbci
+
+    sc, fc = sbci.example("sc"), sbci.example("fc")
+    labels = sbci.load_atlas("Desikan").labels
+    for scope, kwargs in (("global", {}), ("discrete", {}), ("region", {"labels": labels})):
+        tracemalloc.start()
+        sc.coupling(fc, scope=scope, **kwargs)
+        peak = tracemalloc.get_traced_memory()[1]
+        tracemalloc.stop()
+        assert peak < 100e6, (scope, peak)  # one 5124 x 5124 float64 matrix is 210 MB
+
+
+def test_a_connectome_pair_takes_only_its_scopes_keywords():
+    import sbci
+
+    sc, fc = sbci.example("sc"), sbci.example("fc")
+    with pytest.raises(TypeError, match="scope='global' takes no min_area"):
+        sc.coupling(fc, scope="global", min_area=3)
+    with pytest.raises(TypeError, match="scope='discrete' takes no min_area"):
+        sc.coupling(fc, scope="discrete", min_area=3)
+    with pytest.raises(TypeError, match="scope='region' takes no bandwidth"):
+        sc.coupling(fc, scope="region", labels=np.ones(sc.n_vertices), bandwidth=1)

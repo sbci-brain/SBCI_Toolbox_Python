@@ -30,6 +30,13 @@ when asked to symmetrize, while ``calculate_sfc_loc`` and ``calculate_sfc_dct``
 always remove it. That asymmetry is preserved here because it changes the
 numbers, and `PORTING.md` records it as a question for the group rather than
 something to quietly tidy up.
+
+The matrices are read a block of :data:`BLOCK` rows at a time and never copied
+whole. From a connectome, ``sc.coupling(fc)`` builds each block from the stored
+triangle and holds no ``5124 x 5124`` matrix at all: on :func:`sbci.example`'s
+pair, read from its two files (0.19 GB), the whole process peaks at 0.26 GB,
+where expanding the two matrices took it to 1.95 GB. Each row is computed as it
+was on the whole matrices, to the bit.
 """
 
 from __future__ import annotations
@@ -44,6 +51,9 @@ MIN_AREA = 10
 A region with only a handful of vertices gives an inflated similarity, because
 two short vectors agree by chance.
 """
+
+BLOCK = 256
+"""Rows of each matrix held at a time: 10 MB of float64 on the ico4 grid."""
 
 
 def _nonconstant(matrix: np.ndarray) -> np.ndarray:
@@ -64,17 +74,23 @@ def _nonconstant(matrix: np.ndarray) -> np.ndarray:
     return high > low
 
 
-def _nan_throughout(matrix: np.ndarray) -> np.ndarray:
-    """Columns that are NaN at every off-diagonal entry.
+def _blocks(index: np.ndarray):
+    """``index`` in pieces of at most :data:`BLOCK`."""
+    for start in range(0, index.size, BLOCK):
+        yield index[start : start + BLOCK]
 
-    That is a region with no vertex at this resolution, as ``to_atlas`` gives
-    it under ``how="mean"``: no pair with anyone, so nothing to correlate.
+
+def _columns(block: np.ndarray, keep: np.ndarray) -> np.ndarray:
+    """The columns ``keep`` of a block of rows, laid out row by row.
+
+    ``block[:, keep]`` lays its result out column by column, which turns each
+    row's sum into another sum and moves the result in its last bits; taken
+    row by row, a row is summed exactly as the whole matrix's row was.
     """
-    off_diagonal = ~np.eye(matrix.shape[0], dtype=bool)
-    return np.all(np.isnan(matrix) | ~off_diagonal, axis=0)
+    return np.compress(keep, block, axis=1)
 
 
-def _usable(sc: np.ndarray, fc: np.ndarray) -> np.ndarray:
+def _usable(n: int, rows) -> np.ndarray:
     """Vertices whose SC and FC profiles both carry information.
 
     A profile that is NaN throughout carries none either, and left in it would
@@ -86,32 +102,101 @@ def _usable(sc: np.ndarray, fc: np.ndarray) -> np.ndarray:
     nothing, so a profile constant but for the empty region's NaN (a region
     with no SC) would pass for varying, be kept, and enter every other
     region's comparison. An empty region then changes nothing for the others.
+
+    Columns are judged as :func:`_nonconstant` judges them, a block of rows at
+    a time: ``rows(index)`` gives the SC and FC rows at ``index``.
     """
-    present = ~_nan_throughout(fc) & ~_nan_throughout(sc)
-    if present.all():
-        return _nonconstant(fc) & _nonconstant(sc)
-    block = np.ix_(present, present)
-    usable = np.zeros(sc.shape[0], dtype=bool)
-    usable[present] = _nonconstant(fc[block]) & _nonconstant(sc[block])
+    everything = np.arange(n)
+    present = {key: np.zeros(n, dtype=bool) for key in ("sc", "fc")}
+    high = {key: np.full(n, -np.inf) for key in ("sc", "fc")}
+    low = {key: np.full(n, np.inf) for key in ("sc", "fc")}
+    for index in _blocks(everything):
+        for key, block in zip(("sc", "fc"), rows(index), strict=True):
+            number = ~np.isnan(block)
+            high[key] = np.maximum(high[key], np.where(number, block, -np.inf).max(axis=0))
+            low[key] = np.minimum(low[key], np.where(number, block, np.inf).min(axis=0))
+            number[np.arange(index.size), index] = False  # NaN throughout: off the diagonal
+            present[key] |= number.any(axis=0)
+    kept = present["sc"] & present["fc"]
+    if kept.all():
+        if n < 2:
+            return np.zeros(n, dtype=bool)
+        return (high["fc"] > low["fc"]) & (high["sc"] > low["sc"])
+    usable = np.zeros(n, dtype=bool)
+    within = np.flatnonzero(kept)
+    if within.size < 2:
+        return usable
+    high = {key: np.full(within.size, -np.inf) for key in ("sc", "fc")}
+    low = {key: np.full(within.size, np.inf) for key in ("sc", "fc")}
+    for index in _blocks(within):
+        for key, block in zip(("sc", "fc"), rows(index), strict=True):
+            block = _columns(block, kept)
+            number = ~np.isnan(block)
+            high[key] = np.maximum(high[key], np.where(number, block, -np.inf).max(axis=0))
+            low[key] = np.minimum(low[key], np.where(number, block, np.inf).min(axis=0))
+    usable[within] = (high["fc"] > low["fc"]) & (high["sc"] > low["sc"])
     return usable
 
 
-def _prepare(sc, fc, triangular: bool, drop_diagonal: bool):
-    """Symmetrize and clear the diagonal, following the reference's order."""
-    sc = np.array(sc, dtype=np.float64, copy=True)
-    fc = np.array(fc, dtype=np.float64, copy=True)
+def _prepared(sc, fc, triangular: bool, clear: bool):
+    """``(n, rows)`` for two square matrices: ``rows(index)``, their rows prepared as the reference.
+
+    The rows are copies, so the caller's matrices are never changed, and only a
+    block of them is made at a time. ``triangular`` symmetrizes (``M + M.T``)
+    and clears the diagonal, as the reference does; ``clear`` clears it
+    regardless. Otherwise the diagonal is kept, but a NaN there -- the undefined
+    self-connection of a one-vertex region, which ``to_atlas(how="mean")`` gives
+    (Schaefer-1000 has 21) -- is read as zero, which leaves it out of a cosine:
+    left in, it made that region's whole profile NaN.
+    """
+    sc = np.asarray(sc, dtype=np.float64)
+    fc = np.asarray(fc, dtype=np.float64)
     if sc.shape != fc.shape:
         raise ValueError(f"SC is {sc.shape} but FC is {fc.shape}")
     if sc.ndim != 2 or sc.shape[0] != sc.shape[1]:
         raise ValueError(f"expected square matrices, got {sc.shape}")
+    clear = clear or triangular
+    undefined = None if clear else np.isnan(np.diagonal(sc)) | np.isnan(np.diagonal(fc))
 
-    if triangular:
-        sc = sc + sc.T
-        fc = fc + fc.T
-    if drop_diagonal or triangular:
-        np.fill_diagonal(sc, 0.0)
-        np.fill_diagonal(fc, 0.0)
-    return sc, fc
+    def rows(index):
+        index = np.asarray(index, dtype=np.intp)
+        block_sc, block_fc = sc[index], fc[index]
+        if triangular:
+            block_sc += sc[:, index].T
+            block_fc += fc[:, index].T
+        at = np.arange(index.size)
+        if not clear:
+            at, index = at[undefined[index]], index[undefined[index]]
+        block_sc[at, index] = 0.0
+        block_fc[at, index] = 0.0
+        return block_sc, block_fc
+
+    return sc.shape[0], rows
+
+
+def _stored(sc_data: np.ndarray, fc_data: np.ndarray, n: int):
+    """``(n, rows)`` reading two stored triangles: the dense matrices' rows, built when asked.
+
+    Each row is the stored float32 values as float64 with a zero diagonal,
+    exactly the row of ``dense(np.float64)``, without the ``n x n`` matrix.
+    """
+    k = np.arange(n, dtype=np.int64)
+    base = n * k - k * (k + 1) // 2 - k - 1  # the stored index of (k, i), k < i, is base[k] + i
+
+    def build(data, index):
+        out = np.empty((index.size, n))
+        for row, i in enumerate(index):
+            out[row, :i] = data[base[:i] + i]
+            out[row, i] = 0.0
+            start = base[i] + i + 1
+            out[row, i + 1 :] = data[start : start + n - i - 1]
+        return out
+
+    def rows(index):
+        index = np.asarray(index, dtype=np.intp)
+        return build(sc_data, index), build(fc_data, index)
+
+    return n, rows
 
 
 def _cosine_rows(sc: np.ndarray, fc: np.ndarray) -> np.ndarray:
@@ -125,6 +210,37 @@ def _cosine_rows(sc: np.ndarray, fc: np.ndarray) -> np.ndarray:
 def _pearson_rows(sc: np.ndarray, fc: np.ndarray) -> np.ndarray:
     """Row-wise Pearson correlation, as MATLAB's ``corr2`` computes it."""
     return _cosine_rows(sc - sc.mean(axis=1, keepdims=True), fc - fc.mean(axis=1, keepdims=True))
+
+
+def _global(n: int, rows) -> np.ndarray:
+    usable = _usable(n, rows)
+    out = np.full(n, np.nan)
+    for index in _blocks(np.flatnonzero(usable)):
+        block_sc, block_fc = rows(index)
+        out[index] = _cosine_rows(_columns(block_sc, usable), _columns(block_fc, usable))
+    return out
+
+
+def _discrete(n: int, rows) -> np.ndarray:
+    usable = _usable(n, rows)
+    out = np.full(n, np.nan)
+    for index in _blocks(np.flatnonzero(usable)):
+        block_sc, block_fc = rows(index)
+        out[index] = _pearson_rows(_columns(block_sc, usable), _columns(block_fc, usable))
+    return out
+
+
+def _local(n: int, rows, labels: np.ndarray, min_area: int) -> np.ndarray:
+    usable = _usable(n, rows)
+    out = np.full(n, np.nan)  # a NaN label matches no region, and stays NaN
+    for region in np.unique(labels[usable]):
+        member = usable & (labels == region)
+        if int(member.sum()) < min_area:
+            continue
+        for index in _blocks(np.flatnonzero(member)):
+            block_sc, block_fc = rows(index)
+            out[index] = _cosine_rows(_columns(block_sc, member), _columns(block_fc, member))
+    return out
 
 
 def global_coupling(sc, fc, triangular: bool = False) -> np.ndarray:
@@ -151,20 +267,7 @@ def global_coupling(sc, fc, triangular: bool = False) -> np.ndarray:
     >>> np.round(global_coupling(sc, sc), 6)
     array([1., 1., 1.])
     """
-    sc, fc = _prepare(sc, fc, triangular, drop_diagonal=False)
-    # The diagonal is kept, as the reference keeps it, but a NaN there is a one-vertex
-    # region's undefined self-connection (``to_atlas(how="mean")`` on Schaefer-1000 has 21):
-    # left in, it made that region's whole profile NaN. Zero leaves it out of a cosine.
-    undefined = np.isnan(np.diagonal(sc)) | np.isnan(np.diagonal(fc))
-    sc[undefined, undefined] = 0.0
-    fc[undefined, undefined] = 0.0
-    usable = _usable(sc, fc)
-
-    out = np.full(sc.shape[0], np.nan)
-    if usable.any():
-        block = np.ix_(usable, usable)
-        out[usable] = _cosine_rows(sc[block], fc[block])
-    return out
+    return _global(*_prepared(sc, fc, triangular, clear=False))
 
 
 def discrete_coupling(sc, fc, triangular: bool = False) -> np.ndarray:
@@ -180,14 +283,7 @@ def discrete_coupling(sc, fc, triangular: bool = False) -> np.ndarray:
     >>> np.round(discrete_coupling(sc, sc), 6)
     array([1., 1., 1.])
     """
-    sc, fc = _prepare(sc, fc, triangular, drop_diagonal=True)
-    usable = _usable(sc, fc)
-
-    out = np.full(sc.shape[0], np.nan)
-    if usable.any():
-        block = np.ix_(usable, usable)
-        out[usable] = _pearson_rows(sc[block], fc[block])
-    return out
+    return _discrete(*_prepared(sc, fc, triangular, clear=True))
 
 
 def local_coupling(
@@ -215,32 +311,11 @@ def local_coupling(
         two very short vectors is inflated. A vertex whose label is NaN is in
         no region, and gives NaN too.
     """
-    sc, fc = _prepare(sc, fc, triangular, drop_diagonal=True)
+    n, rows = _prepared(sc, fc, triangular, clear=True)
     labels = np.asarray(labels).ravel()
-    if labels.size != sc.shape[0]:
-        raise ValueError(f"{labels.size} labels for {sc.shape[0]} vertices")
-
-    usable = _usable(sc, fc)
-    out = np.full(sc.shape[0], np.nan)
-    if not usable.any():
-        return out
-
-    block = np.ix_(usable, usable)
-    sc_u, fc_u = sc[block], fc[block]
-    labels_u = labels[usable]
-
-    result = np.full(sc_u.shape[0], np.nan)  # a NaN label matches no region, and stays NaN
-    for region in np.unique(labels_u):
-        member = labels_u == region
-        size = int(member.sum())
-        if size < min_area:
-            result[member] = np.nan
-            continue
-        sub = np.ix_(member, member)
-        result[member] = _cosine_rows(sc_u[sub], fc_u[sub])
-
-    out[usable] = result
-    return out
+    if labels.size != n:
+        raise ValueError(f"{labels.size} labels for {n} vertices")
+    return _local(n, rows, labels, min_area)
 
 
 def structure_function_coupling(sc, fc, scope: str = "global", **kwargs) -> np.ndarray:
@@ -260,6 +335,12 @@ def structure_function_coupling(sc, fc, scope: str = "global", **kwargs) -> np.n
         :func:`discrete_coupling` SC's mean density and FC's mean correlation
         over the regions, ``sc.to_atlas(atlas, how="mean")`` and
         ``fc.to_atlas(atlas)``: SC's default, its mass, grows with a region's size.
+    **kwargs
+        ``labels`` and ``min_area`` for ``"region"``, and ``triangular`` for
+        any: passed to the array functions.
+
+    The profiles are built from the stored triangles a block of rows at a
+    time, so no ``5124 x 5124`` matrix is formed.
     """
     if scope not in SCOPES:
         raise ValueError(f"scope must be one of {SCOPES}, got {scope!r}")
@@ -273,11 +354,29 @@ def structure_function_coupling(sc, fc, scope: str = "global", **kwargs) -> np.n
     if scope == "region" and labels is None:
         raise ValueError("scope='region' needs labels=, e.g. load_atlas('Desikan').labels")
 
-    # Expanded in float64 once: the reference arithmetic is double, and
-    # expanding in float32 first would only add a copy.
-    sc_dense, fc_dense = sc.dense(np.float64), fc.dense(np.float64)
+    if kwargs.get("triangular", False):
+        # the stored triangles are symmetric already; the array functions symmetrize as asked
+        sc_dense, fc_dense = sc.dense(np.float64), fc.dense(np.float64)
+        if scope == "global":
+            return global_coupling(sc_dense, fc_dense, **kwargs)
+        if scope == "discrete":
+            return discrete_coupling(sc_dense, fc_dense, **kwargs)
+        return local_coupling(sc_dense, fc_dense, labels, **kwargs)
+
+    kwargs.pop("triangular", None)
+    n, rows = _stored(sc.data, fc.data, sc.n_vertices)
     if scope == "global":
-        return global_coupling(sc_dense, fc_dense, **kwargs)
+        if kwargs:
+            raise TypeError(f"scope='global' takes no {', '.join(kwargs)}")
+        return _global(n, rows)
     if scope == "discrete":
-        return discrete_coupling(sc_dense, fc_dense, **kwargs)
-    return local_coupling(sc_dense, fc_dense, labels, **kwargs)
+        if kwargs:
+            raise TypeError(f"scope='discrete' takes no {', '.join(kwargs)}")
+        return _discrete(n, rows)
+    min_area = kwargs.pop("min_area", MIN_AREA)
+    if kwargs:
+        raise TypeError(f"scope='region' takes no {', '.join(kwargs)}")
+    labels = np.asarray(labels).ravel()
+    if labels.size != n:
+        raise ValueError(f"{labels.size} labels for {n} vertices")
+    return _local(n, rows, labels, min_area)
