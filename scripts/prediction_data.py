@@ -7,9 +7,12 @@
     python scripts/prediction_data.py covariates  # head size and streamline count
 
 The lab's paths on Longleaf. ``sample`` draws whole families of the young
-adults with a fluid-intelligence score until there are 300 subjects, and
-deals the families to five folds of near-equal size, so that no family is
-split between training and test. The families are restricted HCP data: the
+adults with a fluid-intelligence score and an SC file in ``full/data`` until
+there are 300 subjects, and deals the families to five folds of near-equal
+size, so that no family is split between training and test. A traits table
+wider than the cohort, such as the HCP's own of 1,206, is fine: a subject
+without an SC file is never drawn, and the draw is the same as from the table
+of those with one. The families are restricted HCP data: the
 sample and fold file stays under ``/work`` and the scripts print counts only.
 
 ``fold K`` fits the reduction -- the cohort mean and a rank-15 basis -- to
@@ -67,6 +70,11 @@ def sample() -> None:
             for row in csv.DictReader(handle)
             if row["fluid_intelligence_pmat24"].strip() not in ("", "NA")
         ]
+    # Only subjects with a connectome, the file fold K loads; the table may list more.
+    with_sc = [subject for subject in scored if (SC / f"{subject}_sc.h5").is_file()]
+    if not with_sc:
+        raise SystemExit(f"none of the {len(scored)} subjects with a score has an SC file in {SC}")
+    without, scored = len(scored) - len(with_sc), with_sc
     with open(ROOT / "restricted" / "families.csv", newline="") as handle:
         family = {row["subject"]: row["group"] for row in csv.DictReader(handle)}
     members = defaultdict(list)
@@ -91,7 +99,10 @@ def sample() -> None:
         writer.writerow(["subject", "fold"])
         for subject in sorted(chosen):
             writer.writerow([subject, fold_of[family[subject]]])
-    print(f"{len(chosen)} subjects in {len(families)} families; folds of {sorted(load)}")
+    print(
+        f"{len(chosen)} subjects in {len(families)} families; folds of {sorted(load)}"
+        + (f"; {without} subjects with a score but no SC file were not drawn" if without else "")
+    )
 
 
 def fold(k: int) -> None:
