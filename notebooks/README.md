@@ -18,7 +18,9 @@ jupyter nbconvert --to notebook --execute --inplace 01_explore.ipynb
 
 Execute a copy in a folder of its own, as above: a notebook runs where it sits, and
 the first two write there, the eleven subjects' files (1 GB, into `hcp-ya/`) and the
-exports. On a machine without a display, set
+exports. `03_cohort.ipynb` reads `prediction.ipynb`'s saved outputs in its section 5:
+copy both, or set `PREDICTION` in its first cell to where `prediction.ipynb` is;
+without it, that section says so and the rest runs. On a machine without a display, set
 `VTK_DEFAULT_OPENGL_WINDOW=vtkEGLRenderWindow` before executing, so that VTK draws
 off screen without first trying an X display and printing a warning into the
 notebook.

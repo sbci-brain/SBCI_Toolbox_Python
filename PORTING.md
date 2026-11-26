@@ -5873,6 +5873,21 @@ it is applied here on its own; this item records them as they land.
   refused, and EIO is said as itself. The new test in `tests/test_download.py` fails on the
   earlier code.
 
+### Notebook 03 without the prediction notebook beside it (A7-04), 26 November 2026
+
+- **The problem.** Run as notebooks/README.md says, a copy of `03_cohort.ipynb` in a folder of
+  its own, section 5's `open(PREDICTION)` raised `FileNotFoundError`, and sections 6 and 7
+  never ran.
+- **The fix.** Section 5 prints `prediction.ipynb`'s saved results only where `PREDICTION`
+  points at it, and otherwise says how to make it do so and goes on; the first cell and
+  notebooks/README.md say to copy both, or set `PREDICTION`. Only those two cells' code
+  changed; every saved output is as it was.
+- **Checked.** The review's check runs the notebook's own `PREDICTION` line and section 5 in a
+  folder holding only the copy: `FileNotFoundError` before, the message after.
+  `tests/test_notebook_cells.py` does the same, and with `PREDICTION` set it prints exactly
+  what the notebook saved for that cell; it fails on the earlier code. The notebook is valid
+  against nbformat 5.9.2.
+
 ## Status
 
 All seven ports are done and verified, and the reviews of 5 to 7 October
