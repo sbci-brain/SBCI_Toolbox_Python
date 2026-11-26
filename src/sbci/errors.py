@@ -1,14 +1,24 @@
 """Exceptions this package raises.
 
-Every error about a *file or its contents* derives from :class:`SbciError`, so
-a caller can wrap a whole pipeline in one ``except`` and still tell a bad input
-from a bug in their own script -- a mistake in the arguments you pass still
-raises a plain :class:`ValueError` or :class:`TypeError`::
+The package's own error classes derive from :class:`SbciError`: those about what a
+connectome file holds -- its structure (:class:`FormatError`), its kind and arrays
+(:class:`InvalidFileError`), the data it lacks for what was asked
+(:class:`MissingDataError`), its metadata (:class:`sbci.metadata.MetadataError`) -- an
+unknown atlas or region name, a refused cohort, and pipeline output or a command line that
+``sbci convert`` or ``sbci qc`` cannot use. So a caller can wrap a pipeline in one
+``except`` and still tell a bad input from a bug in their own script. Not every error the
+package raises on purpose is one: a mistake in the arguments passed to a function raises a
+plain :class:`ValueError` or :class:`TypeError`, a file that does not exist or cannot be
+read an :class:`OSError` (:class:`FileNotFoundError`, :class:`PermissionError`), a failed
+download an :class:`OSError`, and terms not yet accepted
+:class:`sbci.download.TermsNotAccepted`, a :class:`RuntimeError`::
 
     try:
         cc = sbci.load(path)
     except sbci.SbciError as exc:
         print(f"{path} is not usable: {exc}")
+    except OSError as exc:
+        print(f"{path} cannot be read: {exc}")
 
 Each also derives from the built-in exception a reader would reach for first --
 :class:`FormatError` is a :class:`KeyError`, :class:`InvalidFileError` and
@@ -22,7 +32,14 @@ from __future__ import annotations
 
 
 class SbciError(Exception):
-    """Base class for every error this package raises deliberately."""
+    """Base class of the package's own errors, not of every error it raises on purpose.
+
+    Its own: about what a connectome file holds, an atlas or region name, a cohort, and
+    what ``sbci convert`` and ``sbci qc`` were given. Not its own: wrong arguments raise
+    :class:`ValueError` or :class:`TypeError`, a file missing or unreadable and a failed
+    download :class:`OSError`, and terms not yet accepted
+    :class:`sbci.download.TermsNotAccepted`, a :class:`RuntimeError`.
+    """
 
 
 class FormatError(SbciError, KeyError):
