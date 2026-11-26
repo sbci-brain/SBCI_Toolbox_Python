@@ -7,7 +7,12 @@ live on a different sphere, related to the grid's by a registration. The same
 deformation on that sphere is the conjugate ``g o phi o g^-1``: carry a
 template vertex back to the grid's sphere, apply the warp, carry the result
 forward. Every step here is a barycentric lookup between two spherical meshes
-that share a vertex set, which is what :class:`SphereMap` is.
+that share a vertex set, which is what :class:`SphereMap` is, with the weights
+of the ray through each point. Those weights carry the identity, and a rotation
+of the whole mesh, exactly, so the identity warp migrates to the identity, and a
+rotation to its conjugate, within a few billionths of a degree; what is left
+comes from the few points close enough to an edge to be found in the
+neighbouring triangle (:class:`SphereMap`).
 
 Two frames are involved, and they are not the same:
 
@@ -79,19 +84,36 @@ def _surface_arrays(image, path) -> tuple[np.ndarray, np.ndarray]:
     )
 
 
+def _ray_weights(points, corners) -> np.ndarray:
+    """Barycentric weights of the ray through each point, in its triangle ``corners``.
+
+    ``corners`` is ``(n, 3, 3)``, one corner a row. The ray from the centre of the sphere
+    through a point meets the triangle's plane at ``w @ corners`` for the weights ``w`` that
+    solve ``corners.T @ w = point``, scaled to sum to one. With these weights a vertex's
+    image is carried exactly, and so is a rotation of the whole mesh.
+    """
+    along = np.linalg.solve(np.swapaxes(corners, 1, 2), points[:, :, None])[:, :, 0]
+    return along / along.sum(axis=1, keepdims=True)
+
+
 def _interpolate(points, base, images, faces, query: MeshQuery | None = None):
     """Barycentric transport: where ``points`` on the ``base`` mesh land under ``images``.
 
-    ``images`` holds one point for each vertex of ``base``; fewer gave a bare IndexError.
+    Each point is located in the ``base`` triangle nearest it and carried with the
+    weights of the ray through it (:func:`_ray_weights`), so the identity and any
+    rotation carry it exactly. ``images`` holds one point for each vertex of ``base``.
     """
     if np.shape(images) != np.shape(base):
         raise ValueError(
             f"the images are {np.shape(images)}, where the mesh they move has "
             f"{np.shape(base)}: one image a vertex"
         )
+    base = np.asarray(base, dtype=np.float64)
     query = MeshQuery(base, faces) if query is None else query
-    weights, indices = query.query(normalize_rows(np.asarray(points, dtype=np.float64)))
-    return normalize_rows(np.einsum("nk,nkj->nj", weights, images[indices]))
+    points = normalize_rows(np.asarray(points, dtype=np.float64))
+    _, indices = query.query(points)
+    weights = _ray_weights(points, base[indices])
+    return normalize_rows(np.einsum("nk,nkj->nj", weights, np.asarray(images)[indices]))
 
 
 class SphereMap:
@@ -99,8 +121,12 @@ class SphereMap:
 
     ``source`` and ``target`` are the same vertices' unit positions on the two
     spheres, ``faces`` the shared triangles. :meth:`forward` locates a point in
-    the source mesh and carries its barycentric weights to the target;
-    :meth:`inverse` does the reverse. Maps compose with ``+``.
+    the source mesh and carries the barycentric weights of the ray through it to
+    the target; :meth:`inverse` does the reverse. The two undo each other to
+    rounding wherever the inverse finds the point in the triangle it was carried
+    through: on a million random points, all but 7 to 79 do, and those, close
+    enough to an edge to be found in the neighbouring triangle, come back up to
+    2.3e-6 degrees off. Maps compose with ``+``.
     """
 
     def __init__(self, source, target, faces):
@@ -206,11 +232,18 @@ def fsaverage_to_fslr() -> tuple[SphereMap, SphereMap]:
 
 
 def template_mesh(template: str) -> tuple:
-    """The target template's sphere vertices and faces, per hemisphere."""
+    """The target template's sphere vertices, on the unit sphere, and faces, per hemisphere.
+
+    HCP's fs_LR spheres are stored in single precision, whose vertices sit up to 4e-8 off
+    the unit sphere; they are put back on it here, as the fsaverage sphere's are.
+    """
     if template == "fs_LR_32k":
         spheres = _fslr_spheres()
         return tuple(
-            (np.asarray(spheres[f"{h}_standard"], dtype=np.float64), spheres[f"{h}_faces"])
+            (
+                normalize_rows(np.asarray(spheres[f"{h}_standard"], dtype=np.float64)),
+                spheres[f"{h}_faces"],
+            )
             for h in "LR"
         )
     if template == "fsaverage":

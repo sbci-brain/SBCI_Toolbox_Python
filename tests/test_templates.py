@@ -17,22 +17,50 @@ from sbci.templates import (
 
 HALF = 2562
 
+#: How closely the maps carry points, with the weights of the ray through each point. A map and
+#: its inverse undo each other to rounding wherever the way back finds a point in the triangle
+#: it went through. A point close enough to an edge, where two faces lie about as near, can be
+#: found in the neighbouring triangle instead, and misses by up to a few millionths of a
+#: degree: on a million random points, 7 to 79 did through a single map, by up to 2.3e-6
+#: degrees, and 78 through the chain to fs_LR and back, by up to 1.9e-6. Rounding decides some
+#: of those, so the migrated figures move with it: each figure below is the largest seen with
+#: every lookup rounded otherwise, as another LAPACK would round it, and on OpenBLAS. Each
+#: bound is ten times that figure, rounded up to 1, 2 or 5 times a power of ten. The
+#: closest-point weights used before missed every point, by up to 0.0024 degrees on a round
+#: trip, 0.0057 on the identity and 0.0063 in its Jacobian.
+ROUNDING_DEGREES = 5e-13  # a point found in the same triangle both ways, a vertex: 2.6e-14
+ROUND_TRIP_DEGREES = 5e-5  # any point through a map or the chain and back: 2.3e-6
+IDENTITY_DEGREES = 2e-8  # the identity warp, fresh or reloaded, migrated to fs_LR: 1.7e-9
+ROTATION_DEGREES = 1e-8  # a 3-degree rotation migrated, against its conjugate: 7.4e-10
+JACOBIAN = 1e-8  # the migrated Jacobians, against the exact area ratio: 5.4e-10
+
 
 def _random_points(n: int, seed: int) -> np.ndarray:
     return normalize_rows(np.random.default_rng(seed).standard_normal((n, 3)))
 
 
 def _degrees(p, q) -> np.ndarray:
-    return np.degrees(np.arccos(np.clip((p * q).sum(axis=1), -1.0, 1.0)))
+    """The angle between unit vectors, from their chord: exact to rounding at any size.
+
+    ``arccos`` of the dot product cannot resolve less than about 1e-6 degrees.
+    """
+    chord = np.linalg.norm(normalize_rows(p) - normalize_rows(q), axis=1)
+    return np.degrees(2 * np.arcsin(np.clip(chord / 2, 0.0, 1.0)))
+
+
+def _assert_round_trip(points, back):
+    """Every point back within ROUND_TRIP_DEGREES, and all but a few to rounding."""
+    error = _degrees(points, back)
+    assert error.max() < ROUND_TRIP_DEGREES
+    assert np.mean(error < ROUNDING_DEGREES) > 0.99
 
 
 def test_grid_to_fsaverage_inverts_and_is_exact_at_vertices():
     left, _ = grid_to_fsaverage()
     assert left.source.shape == (HALF, 3)
-    np.testing.assert_allclose(_degrees(left.forward(left.source), left.target), 0.0, atol=1e-6)
+    assert _degrees(left.forward(left.source), left.target).max() < ROUNDING_DEGREES
     points = _random_points(2000, 0)
-    back = left.inverse(left.forward(points))
-    assert _degrees(points, back).max() < 0.2
+    _assert_round_trip(points, left.inverse(left.forward(points)))
 
 
 def test_fsaverage_to_fslr_inverts():
@@ -40,13 +68,13 @@ def test_fsaverage_to_fslr_inverts():
     assert left.source.shape == (32492, 3) and right.faces.shape == (64980, 3)
     points = _random_points(2000, 1)
     for step in (left, right):
-        assert _degrees(points, step.inverse(step.forward(points))).max() < 0.1
+        _assert_round_trip(points, step.inverse(step.forward(points)))
 
 
 def test_the_whole_chain_to_fslr_inverts():
     left, _ = chain_to("fs_LR_32k")
     points = _random_points(2000, 2)
-    assert _degrees(points, left.inverse(left.forward(points))).max() < 0.3
+    _assert_round_trip(points, left.inverse(left.forward(points)))
 
 
 def test_an_identity_warp_migrates_to_the_identity():
@@ -60,9 +88,10 @@ def test_an_identity_warp_migrates_to_the_identity():
     )
     moved = migrate_warp(warp, to="fs_LR_32k")
     (left_vertices, _), (right_vertices, _) = template_mesh("fs_LR_32k")
-    assert _degrees(moved.lh_vertices, left_vertices).max() < 0.3
-    assert _degrees(moved.rh_vertices, right_vertices).max() < 0.3
-    assert abs(moved.lh_jacobian - 1).max() < 0.1 and abs(moved.rh_jacobian - 1).max() < 0.1
+    assert _degrees(moved.lh_vertices, left_vertices).max() < IDENTITY_DEGREES
+    assert _degrees(moved.rh_vertices, right_vertices).max() < IDENTITY_DEGREES
+    assert abs(moved.lh_jacobian - 1).max() < JACOBIAN
+    assert abs(moved.rh_jacobian - 1).max() < JACOBIAN
 
 
 def test_a_migrated_warp_carries_its_jacobian_to_the_template():
@@ -105,10 +134,15 @@ def test_a_rotation_migrates_to_its_conjugate():
     )
     moved = migrate_warp(warp, to="fs_LR_32k")
     chain, _ = chain_to("fs_LR_32k")
-    (target, _), _ = template_mesh("fs_LR_32k")
+    (target, faces), _ = template_mesh("fs_LR_32k")
     expected = chain.forward(chain.inverse(target) @ rotation.T)
-    assert _degrees(moved.lh_vertices, expected).max() < 0.3
+    assert _degrees(moved.lh_vertices, expected).max() < ROTATION_DEGREES
     assert np.median(_degrees(moved.lh_vertices, target)) > 1.0  # it did move
+    # a rotation keeps areas, so its Jacobian on fs_LR is the conjugate's own area ratio
+    from sbci.alignment import voronoi_areas
+
+    ratio = voronoi_areas(expected, faces) / voronoi_areas(target, faces)
+    assert abs(moved.lh_jacobian - ratio).max() < JACOBIAN
 
 
 def test_migrated_warp_round_trips_and_saves(tmp_path):
@@ -164,7 +198,8 @@ def test_a_reloaded_warp_migrates_with_its_own_rotations(tmp_path):
     np.testing.assert_array_equal(own.lh_vertices, explicit.lh_vertices)
     np.testing.assert_array_equal(own.rh_vertices, explicit.rh_vertices)
     (left_vertices, _), _ = template_mesh("fs_LR_32k")
-    assert _degrees(own.lh_vertices, left_vertices).max() < 0.3  # an identity lands on the template
+    # an identity lands on the template
+    assert _degrees(own.lh_vertices, left_vertices).max() < IDENTITY_DEGREES
     # an explicit argument still overrides: read as unrotated, the same file is a 15-degree rotation
     unrotated = migrate_warp(reloaded, to="fs_LR_32k", grid_rotations=(np.eye(3), np.eye(3)))
     assert np.median(_degrees(unrotated.lh_vertices, left_vertices)) > 5.0
@@ -348,7 +383,7 @@ def test_a_warp_file_written_before_the_digest_migrates_on_its_size(tmp_path):
     assert older.grid_digest is None
     moved = migrate_warp(older, to="fs_LR_32k")
     (left_vertices, _), _ = template_mesh("fs_LR_32k")
-    assert _degrees(moved.lh_vertices, left_vertices).max() < 0.3
+    assert _degrees(moved.lh_vertices, left_vertices).max() < IDENTITY_DEGREES
 
 
 def test_the_deformed_spheres_name_their_hemisphere_and_space_as_hcps_do(tmp_path):
@@ -391,3 +426,27 @@ def test_each_grid_vertex_is_the_fsaverage_vertex_of_its_own_number():
         vertices = np.asarray(data["vertices"])
     np.testing.assert_array_equal(index, np.tile(np.arange(2562), 2))
     np.testing.assert_allclose(np.linalg.norm(vertices, axis=1), 1.0, atol=1e-12)
+
+
+def test_the_template_spheres_are_on_the_unit_sphere():
+    """fs_LR's spheres are stored in float32, up to 4e-8 off the unit sphere; they come back."""
+    for vertices, _ in template_mesh("fs_LR_32k"):
+        assert abs(np.linalg.norm(vertices, axis=1) - 1).max() < 1e-15
+
+
+def test_a_map_carries_a_point_with_the_weights_of_the_ray_through_it():
+    """The point the ray meets on the flat face, not the face's closest point to it.
+
+    On the coarsest mesh, a tetrahedron, the two differ by the face's sag: a map that rotates
+    the sphere carries a point to its rotation only with the ray's weights.
+    """
+    from scipy.spatial.transform import Rotation
+
+    vertices, faces = _tetrahedron()
+    turn = Rotation.from_rotvec(np.radians(30.0) * normalize_rows([[1.0, 2.0, 0.5]])[0])
+    sphere_map = SphereMap(vertices, vertices @ turn.as_matrix().T, faces)
+    points = _random_points(500, 7)
+    expected = points @ turn.as_matrix().T
+    # measured 3.3e-14 and 4.3e-14 degrees; closest-point weights missed by up to 27
+    assert _degrees(sphere_map.forward(points), expected).max() < 5e-13
+    assert _degrees(sphere_map.inverse(expected), points).max() < 5e-13

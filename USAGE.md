@@ -1614,9 +1614,14 @@ Three things to know:
   on fs_LR either way; a subject's own sphere pair adds one more step, which
   is left to you (`sbci.SphereMap.from_gifti(native_sphere, msmall_sphere)`,
   above).
-- **The maps are piecewise linear.** Each step is a barycentric lookup, so a
-  point carried to fs_LR and back returns within 0.3 degrees, and the identity
-  warp migrates to the identity within the same. ENCORE works on a copy of
+- **The maps are piecewise linear.** Each step is a barycentric lookup with
+  the weights of the ray through the point, which carry the identity and a
+  rotation exactly: the identity warp migrates to the identity, and a rotation
+  to its conjugate, within a few billionths of a degree, and the identity's
+  Jacobian is 1 to about a part in a billion. A point carried to fs_LR and back
+  returns to rounding, but for fewer than one in 10,000, close enough to an
+  edge to be found in the neighbouring triangle on the way back, which return
+  within 2e-6 degrees. ENCORE works on a copy of
   the grid rotated clear of the poles, and each warp carries that rotation
   (`warp.lh_rotation`, `warp.rh_rotation`, saved with it), so a reloaded warp
   migrates the same way as a fresh one; `grid_rotations=` overrides it.
