@@ -81,6 +81,11 @@ took no step."""
 DEFAULT_DELTA = 1e-5
 """Central-difference step. See the conditioning note in the module docstring."""
 
+TEMPLATE_TOLERANCE = 0.005
+"""Where the template's Weiszfeld steps stop by default: at the first whose mean direction to
+the subjects is shorter than this, in radians of the angle between square-root densities
+(:meth:`Encore.template`)."""
+
 AXIS_CLEARANCE = 1e-3
 """How far every vertex must sit from the coordinate axis, as ``sin(theta)``, for the
 ``(theta, phi)`` Jacobian: what :func:`rotate_off_poles` guarantees and :func:`align`
@@ -1423,6 +1428,14 @@ def _whole(value) -> bool:
     return 0 <= float(value) < np.inf and float(value) == round(float(value))
 
 
+def _tolerance(value, name: str = "tolerance") -> float:
+    """A template's stopping length (:data:`TEMPLATE_TOLERANCE`): a number, finite and 0 or more."""
+    value = _number(name, value)
+    if not 0 <= value < np.inf:
+        raise ValueError(f"{name} must be a length in radians, finite and 0 or more; got {value}")
+    return value
+
+
 def _number(name: str, value) -> float:
     """``value`` as a float, once it is a number: ``float()`` takes a bool, and a string.
 
@@ -1555,25 +1568,35 @@ class Encore:
         density /= mass
         return self._xp.sqrt(density, out=density)
 
-    def template(self, densities, iterations: int = 100):
+    def template(self, densities, iterations: int = 100, tolerance: float = TEMPLATE_TOLERANCE):
         """Karcher median of the square-root densities.
 
         Weiszfeld steps from the subject nearest their mean, each a fifth of the
         mean direction to the subjects, until that direction is shorter than
-        0.005 or ``iterations`` steps are taken. The reference stops after
+        ``tolerance`` or ``iterations`` steps are taken. The reference stops after
         ten, short of the median; with up to a hundred the rule ends them
-        first (PORTING.md item 25). With two subjects every point of the
-        geodesic between them is a median, and the steps ended a fifth of the
-        way from whichever subject rounding put nearer their mean; the template
-        is their midpoint instead, the two square-root densities' normalized
-        sum, which takes no step and does not depend on their order. The
-        densities are read one at a time, so a generator never holds them all
-        at once. On the GPU as many square-root densities stay there as fill
-        less than half its free memory; the rest wait on the CPU and are sent
-        across at each step.
+        first (PORTING.md item 25).
+
+        The rule is absolute, in radians of the angle between square-root
+        densities. The default, 0.005, ends the steps 0.0047 rad from the median
+        of the eleven released subjects, which sit 0.37 to 0.44 rad from it, and
+        0.008 to 0.012 rad from the median of synthetic cohorts of four and of
+        eight subjects sitting 0.04 to 0.27 rad from theirs. A smaller
+        ``tolerance`` takes more steps and ends nearer: 0.001 ends those 0.0015
+        to 0.0019 rad from it.
+
+        With two subjects every point of the geodesic between them is a median,
+        and the steps ended a fifth of the way from whichever subject rounding put
+        nearer their mean; the template is their midpoint instead, the two
+        square-root densities' normalized sum, which takes no step and does not
+        depend on their order. The densities are read one at a time, so a
+        generator never holds them all at once. On the GPU as many square-root
+        densities stay there as fill less than half its free memory; the rest wait
+        on the CPU and are sent across at each step.
         """
         if not _whole(iterations):
             raise ValueError(f"iterations must be a whole number, 0 or more; got {iterations}")
+        tolerance = _tolerance(tolerance)
         xp = self._xp
         roots = _device.Held(self.device)
         for density in densities:
@@ -1620,7 +1643,7 @@ class Encore:
             cosine, sine = float(np.cos(0.2 * size)), float(np.sin(0.2 * size))
             current = cosine * current + sine * (mean_direction / size)
             current = current / xp.sqrt((current**2 * self._area_product).sum())
-            if size < 0.005:
+            if size < tolerance:
                 break
         return _device.to_host(current)
 
@@ -1832,6 +1855,7 @@ def align(
     verbose: bool = False,
     grid_rotations=None,
     device: str = "cpu",
+    template_tolerance: float = TEMPLATE_TOLERANCE,
 ) -> Alignment:
     """Estimate a template and register every connectome onto it.
 
@@ -1866,11 +1890,18 @@ def align(
         With a template given, one connectome is enough.
     template_iterations
         Weiszfeld steps toward the median when the template is estimated, at
-        most; they stop once a step's mean direction falls below 0.005, as
-        ConSEAL's do. The reference takes ten, which on the eleven released
-        subjects leave the template 0.071 rad from the median, a sixth of a
-        subject's distance from it; the rule stops them after 25 steps,
-        0.005 rad from it (PORTING.md item 25).
+        most; they stop once a step's mean direction falls below
+        ``template_tolerance``, 0.005 by default, as ConSEAL's do. The reference
+        takes ten, which on the eleven released subjects leave the template
+        0.071 rad from the median, a sixth of a subject's distance from it; the
+        rule stops them after 25 steps, 0.0047 rad from it (PORTING.md item 25).
+    template_tolerance
+        That stopping length, in radians of the angle between square-root
+        densities (:data:`TEMPLATE_TOLERANCE`). It is absolute, so on a cohort
+        whose subjects sit nearer their median than the eleven's 0.37 to 0.44
+        rad it leaves the template relatively further off: 0.008 to 0.012 rad
+        on synthetic subjects 0.04 to 0.27 rad from it. A smaller length ends
+        nearer, at more steps (:meth:`Encore.template`).
     grids
         ``(lh_grid, rh_grid)`` to align on, as :class:`SphericalGrid`. Defaults
         to the bundled ico4 sphere, split at the hemisphere boundary, rotated
@@ -1928,6 +1959,8 @@ def align(
             "estimating a template needs at least two connectomes; pass template= to "
             "register one connectome onto an existing template"
         )
+
+    template_tolerance = _tolerance(template_tolerance, "template_tolerance")
 
     densities = [_density_of(cc) for cc in cc_list]
     shapes = {d.shape for d in densities}
@@ -1998,7 +2031,9 @@ def align(
     )
 
     if template is None:
-        template = encore.template(densities, iterations=template_iterations)
+        template = encore.template(
+            densities, iterations=template_iterations, tolerance=template_tolerance
+        )
     elif hasattr(template, "dense"):
         # the fixed subject: its root density on the grids the others are registered on
         fixed = _density_of(template)

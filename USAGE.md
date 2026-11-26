@@ -1034,9 +1034,13 @@ result.warps[0].save("sub-001_warp.npz")
 template and hands back the warps and the warped connectomes. With no
 `template=`, which is the default, it estimates the template first: the
 Karcher median of the subjects' square-root densities (Weiszfeld steps from
-the subject nearest the mean until a step is short, at most 100;
+the subject nearest the mean until the mean direction to the subjects is
+shorter than 0.005 rad, `template_tolerance`, at most 100,
 `template_iterations`), so that no subject is the reference and every subject
-moves. That is the cohort study's setting. Of two subjects, every point between
+moves. That is the cohort study's setting. The stopping length is absolute: it
+leaves the template 0.0047 rad from the median of the eleven released
+subjects, and relatively further from it on a cohort whose subjects sit nearer
+their median. Of two subjects, every point between
 them is a median, and the template is the one halfway, their normalized sum,
 whichever is listed first (until October 2026 it was a fifth of the way from
 the one rounding put nearer their mean). To register one

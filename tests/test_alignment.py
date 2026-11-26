@@ -17,6 +17,7 @@ import pytest
 
 from sbci.alignment import (
     AXIS_CLEARANCE,
+    TEMPLATE_TOLERANCE,
     Alignment,
     Concon,
     Encore,
@@ -1733,6 +1734,64 @@ def test_the_rule_ends_the_template_at_the_first_step_shorter_than_five_thousand
     converged = encore.template(densities, iterations=1000)
     np.testing.assert_array_equal(encore.template(densities, iterations=36), converged)
     assert not np.array_equal(encore.template(densities, iterations=35), converged)
+
+
+def _median_by_full_steps(encore, densities, iterations=3000):
+    """The median by full Weiszfeld steps from the roots' mean, apart from Encore.template."""
+    area = encore.area_product
+    roots = [encore.root(d) for d in densities]
+    median = sum(roots) / len(roots)
+    median = median / np.sqrt((median**2 * area).sum())
+    for _ in range(iterations):
+        directions, weight = np.zeros_like(median), 0.0
+        for root in roots:
+            angle = float(np.arccos(np.clip((root * median * area).sum(), -1.0, 1.0)))
+            if angle < 1e-12:
+                continue
+            directions += (root - np.cos(angle) * median) / np.sin(angle)
+            weight += 1.0 / angle
+        step = directions / weight
+        size = float(np.sqrt((step**2 * area).sum()))
+        if size < 1e-13:
+            break
+        median = np.cos(size) * median + np.sin(size) * step / size
+        median = median / np.sqrt((median**2 * area).sum())
+    return median
+
+
+def test_the_templates_stopping_length_is_a_setting():
+    """template_tolerance ends the Weiszfeld steps, 0.005 by default (A3-03).
+
+    The rule is absolute. These six sit 0.47 to 0.90 rad from their median, found apart by
+    full Weiszfeld steps; the default ends the template 0.0072 rad from it, the 36th step
+    above, and 0.0005 ends it 0.0007 rad away. Nothing set the length before.
+    """
+    grid, densities = six_subjects(5)
+    encore = Encore(grid, grid)
+    median = _median_by_full_steps(encore, densities)
+    default = encore.template(densities)
+    np.testing.assert_array_equal(default, encore.template(densities, tolerance=TEMPLATE_TOLERANCE))
+    tight = encore.template(densities, iterations=1000, tolerance=0.0005)
+    assert geodesic(encore, tight, median) < 0.2 * geodesic(encore, default, median)
+    assert geodesic(encore, tight, median) < 0.002
+    result = align(
+        densities,
+        grids=(grid, grid),
+        max_iterations=0,
+        template_iterations=1000,
+        template_tolerance=0.0005,
+    )
+    np.testing.assert_array_equal(result.template, tight)
+
+
+@pytest.mark.parametrize("tolerance", [-0.001, np.nan, np.inf, "0.005", True])
+def test_a_stopping_length_that_is_no_length_is_refused(pair, tolerance):
+    """A negative or infinite length, NaN, a string or a bool cannot end the steps."""
+    grid, densities = pair
+    with pytest.raises(ValueError, match="tolerance"):
+        Encore(grid, grid).template(densities, tolerance=tolerance)
+    with pytest.raises(ValueError, match="template_tolerance"):
+        align(densities, grids=(grid, grid), max_iterations=0, template_tolerance=tolerance)
 
 
 def test_a_halved_step_is_doubled_back_after_it_is_accepted(monkeypatch):
