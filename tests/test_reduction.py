@@ -89,7 +89,7 @@ def test_a_genuinely_low_rank_cohort_is_recovered_exactly():
 def test_the_first_component_carries_the_most_weight(cohort):
     """On this cohort the leading component dominates; in general the scales are not ordered.
 
-    Greedy deflation maximizes the objective in the space orthogonal to the
+    Greedy deflation fits each component in the space orthogonal to the
     components already taken, which does not force the *scales* to decrease.
     On a real ico4 cohort they do not: 4.29, 4.03, 3.89, 3.55, 3.75 (x1e-08),
     with the fifth above the fourth, and on synthetic cohorts the first is not
@@ -778,3 +778,83 @@ def test_a_file_that_is_not_finite_is_named_by_reduce_and_project(tmp_path, sc_m
     fitted = reduce([paths[0], paths[1], paths[3]], rank=1, seed=0)
     with pytest.raises(InvalidFileError, match=r"sub-2_sc\.h5 \(subject 1\)"):
         project(fitted, [paths[3], str(paths[2])])
+
+
+# --- the November 2026 review --------------------------------------------------------
+
+
+def _uneven_cohort(seed=42, n=60, n_subjects=30):
+    """Three separable components plus noise, centred, on areas uniform on [0.2, 1.8]."""
+    rng = np.random.default_rng(seed)
+    psi, _ = np.linalg.qr(rng.standard_normal((n, 3)))
+    weights = rng.standard_normal((n_subjects, 3)) * np.array([10.0, 5.0, 2.0])
+    matrices = np.einsum("sk,ik,jk->sij", weights, psi, psi)
+    matrices += 0.5 * rng.standard_normal(matrices.shape)
+    matrices = (matrices + matrices.transpose(0, 2, 1)) / 2
+    return matrices - matrices.mean(axis=0), rng.uniform(0.2, 1.8, n)
+
+
+def _stationarity(centred, area, fit):
+    """Each component's gradient ``M v`` off ``span{G K, v}``, over ``|M v|``: 0 at the optimum.
+
+    ``M`` is the fit's own residual weighted by the component's scores, ``K`` the components
+    before it and ``G`` the areas: the objective's gradient, less what the constraints
+    (unit length, ``K' G v = 0``) can absorb.
+    """
+    residual = centred.copy()
+    out = []
+    for k in range(fit.rank):
+        v = fit.basis[:, k]
+        weights = np.einsum("i,sij,j->s", v, residual, v)
+        contracted = np.tensordot(weights / np.linalg.norm(weights), residual, axes=(0, 0))
+        normals = np.column_stack([area[:, None] * fit.basis[:, :k], v]) if k else v[:, None]
+        q, _ = np.linalg.qr(normals)
+        gradient = contracted @ v
+        out.append(np.linalg.norm(gradient - q @ (q.T @ gradient)) / np.linalg.norm(gradient))
+        residual -= np.einsum("s,ij->sij", fit.scales[k] * fit.scores[:, k], np.outer(v, v))
+    return np.array(out)
+
+
+def test_the_orthogonal_projector_reaches_the_constrained_optimum_and_the_default_does_not():
+    """The reference's projector is oblique: its later components miss the stated optimum.
+
+    Each later component is sought among the unit vectors orthogonal, in the areas, to those
+    before it. The reference's ``P M P'`` gives a vector of that complement but not the best
+    one: the objective's gradient keeps a part along the complement, 2.6 and 1.7 parts in a
+    hundred here, where the areas' standard deviation is 46% of their mean.
+    ``projector="orthogonal"`` leaves none, to
+    the fit's tolerance (3e-9 here), and the first component is the same, bit for bit.
+    """
+    centred, area = _uneven_cohort()
+    options = dict(rank=3, tol_outer=1e-14, max_outer=3000, seed=0)
+    oblique = fit_basis(centred, area, **options)
+    orthogonal = fit_basis(centred, area, projector="orthogonal", **options)
+    assert _stationarity(centred, area, orthogonal).max() < 1e-7
+    assert _stationarity(centred, area, oblique)[1:].min() > 1e-3
+    np.testing.assert_array_equal(oblique.basis[:, 0], orthogonal.basis[:, 0])
+    for fit in (oblique, orthogonal):  # both keep the components orthogonal in the areas
+        gram = fit.basis.T @ (area[:, None] * fit.basis)
+        assert np.abs(gram - np.diag(np.diag(gram))).max() < 1e-12
+    cos = np.abs(np.sum(oblique.basis * orthogonal.basis, axis=0))
+    assert np.degrees(np.arccos(np.minimum(cos[1:], 1))).min() > 0.5  # 1.5 and 1.1 degrees here
+
+
+def test_the_projectors_agree_under_a_plain_inner_product_and_the_default_is_oblique():
+    centred, _ = _uneven_cohort(seed=43)
+    for gram in (np.ones(centred.shape[1]), 2.5 * np.eye(centred.shape[1])):
+        oblique = fit_basis(centred, gram, rank=3, seed=0)
+        orthogonal = fit_basis(centred, gram, rank=3, seed=0, projector="orthogonal")
+        np.testing.assert_allclose(
+            np.abs(oblique.basis), np.abs(orthogonal.basis), rtol=1e-8, atol=1e-10
+        )
+        np.testing.assert_allclose(oblique.scores, orthogonal.scores, rtol=1e-8, atol=1e-10)
+        np.testing.assert_allclose(oblique.scales, orthogonal.scales, rtol=1e-8)
+    area = np.random.default_rng(1).uniform(0.5, 1.5, centred.shape[1])
+    default = fit_basis(centred, area, rank=3, seed=0)
+    named = fit_basis(centred, area, rank=3, seed=0, projector="oblique")
+    np.testing.assert_array_equal(default.basis, named.basis)
+    np.testing.assert_array_equal(default.scores, named.scores)
+    with pytest.raises(ValueError, match="projector is 'oblique' or 'orthogonal'"):
+        fit_basis(centred, area, rank=2, projector="euclidean")
+    with pytest.raises(ValueError, match="projector is 'oblique' or 'orthogonal'"):
+        reduce(list(centred), rank=1, projector="euclidean")  # reduce passes it on

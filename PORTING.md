@@ -561,13 +561,25 @@ kept the reference's triangle objective until item 21 removed it.
 `reduce()` passes the vertex areas as the Gram matrix, and they define the
 inner product in which the components are made orthogonal and in which each
 new component is deflated against the earlier ones. They do not enter the
-leading component of a step: that is the Euclidean eigenvector of the
-contracted matrix, as in the reference (matched to 2.3e-16 above), so the
-objective is the unweighted fit on the grid, not the area-weighted
-approximation error. On a four-vertex toy with areas 100, 100, 1, 1 the
-returned component has twice the area-weighted residual of an alternative.
-Whether the method should minimize the weighted error is WP1's decision; the
-docstrings now say what the areas do.
+first component: that is the Euclidean eigenvector of the contracted matrix,
+as in the reference (matched to 2.3e-16 above), so the objective is the
+unweighted fit on the grid, not the area-weighted approximation error. A later
+component is that fit, within the complement of the earlier ones, only
+approximately. The reference takes the leading eigenvector of `P M P'`, `M`
+the contracted matrix, with `P = I - K (K'GK)^-1 K'G` for the earlier
+components `K` and the areas `G`. `P` is orthogonal in the areas but oblique
+in the Euclidean sense, so the component lies in the complement without being
+the unweighted fit there. The default keeps the reference's projector.
+`fit_basis(projector="orthogonal")`, also through `reduce()`, takes the fit
+itself (item 42). On synthetic cohorts the default's later components lay
+0.004 to 0.11 degree from it under ico4 vertex weights (standard deviation 2.4%
+of their mean), and 0.3 to 4.4 degrees under weights drawn uniformly from 0.2 to
+1.8 times their mean; on the grid, with six synthetic subjects
+at rank 4, the two fits' second to fourth components differ by 7e-6, 0.003 and
+0.054 degrees. On a four-vertex toy with areas 100, 100, 1, 1 the returned
+component has twice the area-weighted residual of an alternative. Whether the
+method should minimize the weighted error is WP1's decision; the docstrings
+now say what the areas do.
 
 ### A trap in the roughness penalty
 

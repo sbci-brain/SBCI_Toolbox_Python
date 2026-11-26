@@ -206,10 +206,24 @@ class _Deflation:
     ``P = I - K (K' G K)^-1 K' G`` for the kept components ``K`` and the inner
     product ``G``. This is the only place the inner product enters the fit: the
     components are made orthogonal in ``G``, each later one sought in the
-    ``G``-complement of those before it, and within that complement the
-    component is the plain Euclidean eigenvector of ``P M P'``, with unit
-    Euclidean norm, as the reference's ``eigs`` returns it. The reference
-    forms ``P`` and then ``P M P'`` explicitly, two
+    ``G``-complement of those before it, the vectors ``v`` with ``K' G v = 0``,
+    and the component is the plain Euclidean eigenvector of ``P M P'``, with
+    unit Euclidean norm, as the reference's ``eigs`` returns it.
+
+    ``P`` projects onto that complement along the kept components (``P K = 0``)
+    and is orthogonal in ``G`` (``G P`` is symmetric), but in the Euclidean
+    sense it is oblique: the Euclidean-orthogonal projector onto the same
+    complement, ``Pi = I - B (B'B)^-1 B'`` with ``B = G K``, projects along
+    ``G K`` instead, and the two are one, ``P' = P``, only when ``G`` maps the
+    span of ``K`` onto itself, as a multiple of the identity does. So the
+    eigenvector of ``P M P'`` lies in the complement, but it makes
+    ``(P' v)' M (P' v)`` largest, not ``v' M v``, and need not be the unit
+    vector of the complement with the largest ``v' M v``. That one is the
+    eigenvector of ``Pi M Pi``, which this class gives when handed an
+    orthonormal basis of ``G K`` as the kept components and the identity as
+    ``G`` (``fit_basis(projector="orthogonal")``).
+
+    The reference forms ``P`` and then ``P M P'`` explicitly, two
     ``n^3`` products per outer iteration -- about half a minute each on the
     ico4 grid. ``P`` is a rank-``k`` update of the identity, so applying it is
     ``O(n k)`` plus one product with ``G``; this class applies it and never
@@ -341,13 +355,13 @@ class Reduction:
     """``(rank,)``; the weight of each component in the fit.
 
     They are **not** guaranteed to decrease, and the first is not always the
-    largest: each component maximizes the objective in the space orthogonal
-    to those already taken, which does not order the scales (on a synthetic
-    cohort, 27 of 400 fits put a later component above the first). Use
-    :attr:`explained` to judge how many components are worth keeping: with
-    the plain inner product it grows with every component, and on the near
-    uniform areas of the ico4 grid it has in every fit measured, though under
-    a strongly uneven inner product it can dip.
+    largest: each component is fitted in the space orthogonal to those
+    already taken, in the fit's inner product, which does not order the
+    scales (on a synthetic cohort, 27 of 400 fits put a later component above
+    the first). Use :attr:`explained` to judge how many components are worth
+    keeping: with the plain inner product it grows with every component, and
+    on the near uniform areas of the ico4 grid it has in every fit measured,
+    though under a strongly uneven inner product it can dip.
     """
     explained: np.ndarray
     """``(rank,)``; fraction of the cohort's norm captured up to component k.
@@ -414,6 +428,7 @@ def fit_basis(
     start=None,
     candidates: int = 1,
     copy: bool = True,
+    projector: str = "oblique",
 ) -> Reduction:
     """Estimate the shared basis, one component at a time.
 
@@ -426,10 +441,13 @@ def fit_basis(
         mesh this is ``diag(areas)``. A dense diagonal is recognized and
         applied elementwise. It enters only through the deflation: the
         components are made orthogonal in this inner product, and each later
-        one is sought in the complement of those already taken. The leading
-        component of each step is the Euclidean (unweighted grid) fit to the
-        contracted matrix, as in the reference, so the fitted objective is
-        not the area-weighted approximation error.
+        one is sought in the complement of those already taken. The first
+        component is the Euclidean (unweighted grid) fit to the contracted
+        matrix, as in the reference, so the fitted objective is not the
+        area-weighted approximation error. A later one is that fit within
+        the complement with ``projector="orthogonal"``; with the default, the
+        reference's, it is that fit only approximately, unless ``gram`` is a
+        multiple of the identity (see ``projector``).
     roughness
         ``(n, n)`` penalty matrix, or ``None`` for no penalty.
     rank
@@ -466,6 +484,27 @@ def fit_basis(
         held once rather than twice -- 2 GB rather than 4 for ten ico4 subjects.
         Only a float64 array can be deflated in place; any other is converted
         first, which copies it whatever ``copy`` says.
+    projector
+        How a later component is kept in the complement of those before it.
+        ``"oblique"``, the default, is the reference's: the leading
+        eigenvector of ``P M P'``, with ``M`` the residual cohort weighted by
+        the current scores (less ``alpha`` times the penalty) and
+        ``P = I - K (K' G K)^-1 K' G`` for the components ``K`` already taken
+        and ``G`` the ``gram``. ``P`` is orthogonal in ``G`` but oblique in the
+        Euclidean sense, so the component lies in the complement but need not
+        be the unit vector there with the largest ``v' M v``.
+        ``"orthogonal"`` takes instead the leading eigenvector of ``Pi M Pi``,
+        ``Pi`` the Euclidean-orthogonal projector onto the same complement,
+        and that eigenvector is the unit vector of the complement with the
+        largest ``v' M v``: where the alternating updates settle, each
+        component is then a stationary point of the objective over the unit
+        vectors of the complement. The two give
+        the same first component, bit for bit, and the same fit to rounding
+        when ``gram`` is a multiple of the identity. On synthetic cohorts the
+        default's later components lay 0.004 to 0.11 degree from that vector
+        under ico4 vertex weights, whose standard deviation is 2.4% of their
+        mean, and 0.3 to 4.4 degrees under weights drawn uniformly from 0.2
+        to 1.8 times their mean (PORTING.md item 5).
     """
     matrices = np.asarray(matrices, dtype=np.float64)
     if matrices.ndim != 3 or matrices.shape[1] != matrices.shape[2]:
@@ -475,6 +514,8 @@ def fit_basis(
     if int(candidates) < 1:
         raise ValueError(f"candidates must be at least 1, got {candidates}")
     candidates = int(candidates)
+    if projector not in ("oblique", "orthogonal"):
+        raise ValueError(f"projector is 'oblique' or 'orthogonal', got {projector!r}")
 
     gram = np.asarray(gram, dtype=np.float64)
     if gram.ndim == 1:
@@ -585,7 +626,15 @@ def fit_basis(
         return vector, (weights / scale if scale else weights), trajectory, scale
 
     for k in range(rank):
-        deflation = _Deflation(components[:, :k] if k else None, gram)
+        if k and projector == "orthogonal":
+            # Pi = I - Q Q' for Q an orthonormal basis of G K: _Deflation's formula with
+            # Q for K and the identity for G.
+            normals = (
+                gram[:, None] * components[:, :k] if gram.ndim == 1 else gram @ components[:, :k]
+            )
+            deflation = _Deflation(np.linalg.qr(normals)[0], np.ones(n))
+        else:
+            deflation = _Deflation(components[:, :k] if k else None, gram)
 
         if starts is None and candidates > 1:
             # Try the leading eigenvectors of the mode-1 Gram matrix in turn and
@@ -807,8 +856,11 @@ def reduce(cc_list, rank: int = 10, **kwargs) -> Reduction:
     differed from the same connectomes' by 3e-5 of the largest score.) The areas define the
     inner product in which the components are made orthogonal and later
     components are deflated, not a weighting of the fit: each component is
-    the Euclidean fit to the grid values, as in the reference, so the
-    objective is not the area-weighted approximation error (see
+    fitted to the grid values in the Euclidean sense, as in the reference, so
+    the objective is not the area-weighted approximation error. A later
+    component keeps, by default, the reference's oblique projector, which
+    leaves it slightly off the Euclidean fit within the complement of the
+    earlier ones; with ``projector="orthogonal"`` it is that fit (see
     :func:`fit_basis`).
 
     Parameters
