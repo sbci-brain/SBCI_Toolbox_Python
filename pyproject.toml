@@ -60,8 +60,11 @@ packages = ["src/sbci"]
 # The documents' figures, 15 MB, and the notebooks with their outputs, 10 MB, stay in the
 # repository and out of the sdist, with the CI configuration (the wheel holds src/sbci
 # alone). Since hatchling 1.22 the first entry overrides .gitignore's !docs/figures/*.png.
+# .gitignore itself is in the sdist, and no entry here could take it out: hatchling
+# always includes the VCS's ignore file, as it does pyproject.toml, the readme and the
+# licence files ("always included and cannot be excluded", Hatch's sdist documentation).
 [tool.hatch.build.targets.sdist]
-exclude = ["docs/figures/*.png", "notebooks/*.ipynb", ".github", ".gitignore"]
+exclude = ["docs/figures/*.png", "notebooks/*.ipynb", ".github"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "src"]

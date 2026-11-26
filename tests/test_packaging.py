@@ -1,9 +1,10 @@
 """What the package says about installing itself, and how CI checks it.
 
 The install advice of every message names the repository, since the package is not on
-PyPI; every command's help says what it does; CI's minimum-versions job pins exactly the
-minimums pyproject.toml declares, and its download, which accepts the HCP's terms as a
-script does, runs in the repository alone, never for a fork.
+PyPI; every command's help says what it does; the sdist's config says what the build does;
+CI's minimum-versions job pins exactly the minimums pyproject.toml declares, and its
+download, which accepts the HCP's terms as a script does, runs in the repository alone,
+never for a fork.
 """
 
 import ast
@@ -94,6 +95,22 @@ def test_each_command_says_what_it_does(command, words, capsys):
     shown = " ".join(capsys.readouterr().out.split())
     for word in words:
         assert word in shown
+
+
+# --- what the sdist leaves out (A6-20) --------------------------------------------------------
+
+
+def test_the_sdist_excludes_only_what_hatchling_can_leave_out():
+    """`exclude` listed .gitignore, which hatchling always puts in an sdist."""
+    path = ROOT / "pyproject.toml"
+    if not path.is_file():
+        pytest.skip("no pyproject.toml beside the tests")
+    text = path.read_text(encoding="utf-8")
+    block = text.split("[tool.hatch.build.targets.sdist]\n", 1)[1]
+    exclude = ast.literal_eval(re.match(r"exclude = (\[[^\]]*\])", block).group(1))
+    assert ".gitignore" not in exclude
+    assert {"docs/figures/*.png", "notebooks/*.ipynb", ".github"} <= set(exclude)
+    assert ".gitignore itself is in the sdist" in " ".join(text.split())
 
 
 # --- CI (A6-18) -----------------------------------------------------------------------------
