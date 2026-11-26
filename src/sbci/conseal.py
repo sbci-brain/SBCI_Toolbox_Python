@@ -232,7 +232,8 @@ rows spread 8.1 degrees. The ``PUBLIC_*`` values are the public code's settings,
 anyone who wants them; pass them to :func:`endpoints_align` or :class:`ConSEAL`."""
 
 DEFAULT_KERNEL_DEGREE = 30
-"""Harmonic degree the reference truncates the heat kernel at."""
+"""Harmonic degree the reference truncates the heat kernel at. At :data:`DEFAULT_SIGMA` the
+truncation sets how far the kernel reaches (:class:`HeatKernelBuilder`)."""
 
 DEFAULT_WARP_ORDER = 15
 """Harmonic order of the velocity field's tangent basis (``Encore(..., 15, ...)``)."""
@@ -818,6 +819,15 @@ class HeatKernelBuilder:
     two are different objects. Kernels are returned sparse: with the published
     bandwidth only a few percent of the entries survive the cutoff, and the
     registration's cost is dominated by products with them.
+
+    At the default bandwidth the truncation is part of the kernel, not only
+    its accuracy. At sigma 0.0027 the factor ``exp(-l(l+1) sigma)`` is still
+    0.08 at degree 30; the series cut there turns negative at 12.5 degrees,
+    so :meth:`cutoff` keeps 12.4 degrees, where the converged series (degree
+    120) would keep 25.8, and the cut kernel spreads 5.63 degrees (RMS)
+    against the converged one's 5.95. At sigma 0.005 the cutoffs are 21.5
+    and 33.9 degrees and the spreads 8.09 and 8.10. A different ``degree``
+    therefore makes a different kernel.
     """
 
     def __init__(
@@ -2563,7 +2573,11 @@ def endpoints_align(
         Heat-kernel bandwidth and truncation degree: 0.0027, at which this
         kernel is as narrow as the paper's (the fork's 0.005 with its own
         weights, module docstring item 8), and 30. The public code's is
-        ``PUBLIC_SIGMA``, 0.005.
+        ``PUBLIC_SIGMA``, 0.005. At 0.0027 the truncation shapes the kernel:
+        the series cut at degree 30 turns negative at 12.5 degrees, so the
+        cutoff (:meth:`HeatKernelBuilder.cutoff`) keeps 12.4 degrees, where
+        the converged series would keep 25.8; ``kernel_degree`` therefore
+        changes the kernel, not only its accuracy (:class:`HeatKernelBuilder`).
     order, delta, max_iterations, threshold, step_clamp, viscosity
         Velocity-basis order and gradient-descent settings. The order is 15;
         the others, left out, are the paper's -- step 0.1, up to 1000
