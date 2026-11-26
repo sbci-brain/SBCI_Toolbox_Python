@@ -37,8 +37,17 @@ does the same. A file's diagonal is zero, which adds nothing to a cosine, so on
 connectome files the global form's choice changes nothing. On matrices with a
 diagonal, such as ``to_atlas``'s, the global form keeps it.
 
-Where the reference is wrong, the port is corrected:
+Where the reference is wrong, the port is corrected, with no switch back:
 
+* The discrete form correlates a region's SC and FC profiles over the *other*
+  regions, as the 2021 paper's Eq. 8 defines it ("all other ROIs"). The
+  reference zeroes the region's own entry and keeps the zero as one more point
+  of the correlation, which weighs more the fewer the regions: on
+  :func:`sbci.example`, with SC's mean density and FC's mean correlation,
+  leaving it out moves a Desikan region by up to 0.002 and a PALS-B12 lobe by
+  up to 0.03; on fifty random 68-region matrices a region moves by up to
+  0.029. The comparisons with MATLAB put the reference's form back test-side
+  (``tests/reference/reference_coupling.py``).
 * Label ``0`` of the local form is no region, as in every bundled atlas
   (:mod:`sbci.atlas`): the medial wall, and the cortex a partial atlas leaves
   out -- 1,358 of Gordon's cortical vertices, 4,272 of PALS-B12
@@ -222,9 +231,18 @@ def _cosine_rows(sc: np.ndarray, fc: np.ndarray) -> np.ndarray:
         return np.where(denominator > 0, numerator / denominator, np.nan)
 
 
-def _pearson_rows(sc: np.ndarray, fc: np.ndarray) -> np.ndarray:
-    """Row-wise Pearson correlation, as MATLAB's ``corr2`` computes it."""
-    return _cosine_rows(sc - sc.mean(axis=1, keepdims=True), fc - fc.mean(axis=1, keepdims=True))
+def _pearson_others(sc: np.ndarray, fc: np.ndarray, own: np.ndarray) -> np.ndarray:
+    """Row-wise Pearson correlation over every entry but row ``i``'s own, in column ``own[i]``."""
+    at = np.arange(sc.shape[0])
+    others = sc.shape[1] - 1
+    centred = []
+    for block in (sc, fc):
+        with np.errstate(invalid="ignore", divide="ignore"):
+            mean = (block.sum(axis=1) - block[at, own]) / others
+        block = block - mean[:, None]
+        block[at, own] = 0.0
+        centred.append(block)
+    return _cosine_rows(*centred)
 
 
 def _global(n: int, rows) -> np.ndarray:
@@ -239,9 +257,11 @@ def _global(n: int, rows) -> np.ndarray:
 def _discrete(n: int, rows) -> np.ndarray:
     usable = _usable(n, rows)
     out = np.full(n, np.nan)
+    column = np.cumsum(usable) - 1  # where each usable vertex sits among the usable columns
     for index in _blocks(np.flatnonzero(usable)):
         block_sc, block_fc = rows(index)
-        out[index] = _pearson_rows(_columns(block_sc, usable), _columns(block_fc, usable))
+        block_sc, block_fc = _columns(block_sc, usable), _columns(block_fc, usable)
+        out[index] = _pearson_others(block_sc, block_fc, column[index])
     return out
 
 
@@ -302,17 +322,22 @@ def discrete_coupling(sc, fc, triangular: bool = False) -> np.ndarray:
     """Coupling of already-parcellated region profiles.
 
     Port of ``calculate_sfc_dct.m``. Unlike the other two this is a Pearson
-    correlation, because the reference uses ``corr2``. For an atlas, pass SC's
-    mean density and FC's mean correlation over the regions,
+    correlation, because the reference uses ``corr2``. Each region's SC and FC
+    profiles are correlated over the other regions alone, as the 2021 paper's
+    Eq. 8 has it ("all other ROIs"): the region's own entry is left out, where
+    the reference zeroes it and keeps the zero as one more point. With two
+    regions each has one other, and the form gives NaN. For an atlas, pass
+    SC's mean density and FC's mean correlation over the regions,
     ``sc.to_atlas(atlas, how="mean")`` and ``fc.to_atlas(atlas)``, or call
     ``sc.coupling(fc, scope="discrete", atlas=atlas)``.
 
     Examples
     --------
     >>> import numpy as np
-    >>> sc = np.array([[0.0, 1.0, 2.0], [1.0, 0.0, 3.0], [2.0, 3.0, 0.0]])
+    >>> sc = np.array([[0.0, 1.0, 2.0, 4.0], [1.0, 0.0, 3.0, 5.0],
+    ...                [2.0, 3.0, 0.0, 6.0], [4.0, 5.0, 6.0, 0.0]])
     >>> np.round(discrete_coupling(sc, sc), 6)
-    array([1., 1., 1.])
+    array([1., 1., 1., 1.])
     """
     return _discrete(*_prepared(sc, fc, triangular, clear=True))
 
@@ -365,12 +390,12 @@ def structure_function_coupling(sc, fc, scope: str = "global", **kwargs) -> np.n
         ``"region"`` for the within-region pattern, which needs ``labels=``
         (an array of labels, an :class:`~sbci.Atlas` or a bundled atlas's
         name); ``"discrete"`` for the Pearson form (:func:`discrete_coupling`).
-        With ``atlas=``, the discrete form gives one value per region of that
-        atlas, from SC's mean density and FC's mean correlation over the
-        regions, ``sc.to_atlas(atlas, how="mean")`` and ``fc.to_atlas(atlas)``
-        (SC's default, its mass, grows with a region's size). Without it, the
-        discrete form runs on the two grid matrices as they are, one value per
-        vertex, as the MATLAB reference was run.
+        With ``atlas=``, the discrete form is the paper's Eq. 8, one value per
+        region of that atlas, from SC's mean density and FC's mean correlation
+        over the regions, ``sc.to_atlas(atlas, how="mean")`` and
+        ``fc.to_atlas(atlas)`` (SC's default, its mass, grows with a region's
+        size). Without it, the discrete form runs on the two grid matrices as
+        they are, one value per vertex, as the MATLAB reference was run.
     **kwargs
         ``labels`` and ``min_area`` for ``"region"``, ``atlas`` for
         ``"discrete"``, and ``triangular`` for any: passed to the array

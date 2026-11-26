@@ -352,12 +352,12 @@ class ContinuousConnectome:
         values kept. ``scope="global"`` gives one map over the surface;
         ``scope="region"`` the within-region pattern, which needs ``labels=``:
         labels per vertex, an :class:`~sbci.Atlas` or a bundled atlas's name,
-        ``labels="Desikan"``. ``scope="discrete"`` is the reference's discrete
-        form, a Pearson correlation rather than a cosine: with ``atlas=``, one
-        value per region, from SC's mean density and FC's mean correlation over
-        the regions (SC's default, its mass, grows with a region's size);
-        without it, the same form on the grid's own matrices, one value per
-        vertex, as the reference was run. See
+        ``labels="Desikan"``. ``scope="discrete"`` is the paper's Eq. 8, the
+        Pearson correlation of a region's SC and FC profiles over the other
+        regions: with ``atlas=``, one value per region, from SC's mean density
+        and FC's mean correlation over the regions (SC's default, its mass,
+        grows with a region's size); without it, the same form on the grid's
+        own matrices, one value per vertex, as the reference was run. See
         :func:`sbci.coupling.structure_function_coupling`.
 
         Examples

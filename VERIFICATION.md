@@ -337,7 +337,7 @@ Expected agreement, and what to reject:
 | --- | --- | --- |
 | `to_atlas` | 1.9e-16, float64 rounding | worse than 1e-12 |
 | `seed` | float32 rounding | worse than 10 float32-eps |
-| `coupling` (3 forms) | 3.6 to 88.2 float64-eps | worse than 1e-12 |
+| `coupling` (3 forms; the discrete one with the reference's own-entry point put back, `tests/reference/reference_coupling.py`) | 3.6 to 88.2 float64-eps | worse than 1e-12 |
 | `smooth` (rdk), on the MATLAB's basis with the column scaling taken back out in the test | 3.14 float32-eps (`smooth_matlab_probe.py`, before PORTING.md item 42) | worse than 10 float32-eps |
 | `smooth` (shk) | r = 1.00000000, scale 1.000000 against `c3_main` run on the tutorial subject, the south pole it never writes emptied (`concon_fullscale.py`) | see PORTING.md item 6 |
 | `endpoints_align` (ConSEAL), the reference's errors put back | the single precision the MATLAB reference carries: kernel 4e-8, gradient 5.7e-7 (left) and 1.2e-6 (right), the six-iteration cost trace 3.5e-7, the template 2e-5 (`tests/reference/conseal_compare.py`) | see PORTING.md items 7 and 22 |

@@ -6,9 +6,10 @@
 (1e-12 for float64 rounding); README.md and PORTING.md quote what is measured
 inside it. This prints those measurements, from the same inputs and the same
 helpers: the parcellation and the three coupling forms against the MATLAB
-functions, ENCORE's quantities behind the reference's 1e-10 finite
-difference, and the FPCA at the reference's fixed point and at its default
-tolerance. It needs what Tier 4 needs (VERIFICATION.md), and a minute.
+functions (the discrete one as the reference computes it, from
+``reference_coupling.py``), ENCORE's quantities behind the reference's 1e-10
+finite difference, and the FPCA at the reference's fixed point and at its
+default tolerance. It needs what Tier 4 needs (VERIFICATION.md), and a minute.
 """
 
 import os
@@ -18,6 +19,8 @@ import sys
 import numpy as np
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
+from reference_coupling import discrete_as_the_reference  # noqa: E402
 
 import test_matlab_reference as tier4  # noqa: E402
 
@@ -29,7 +32,7 @@ def coupling_and_parcellation() -> None:
     import scipy.io
 
     from sbci import ContinuousConnectome, load_atlas
-    from sbci.coupling import discrete_coupling, global_coupling, local_coupling
+    from sbci.coupling import global_coupling, local_coupling
     from sbci.parcellation import parcellate
 
     sub = tier4.TOOLKIT / "example_data/SBCI_Individual_Subject_Outcome"
@@ -42,7 +45,8 @@ def coupling_and_parcellation() -> None:
         reference = {k: np.asarray(handle[k]).ravel() for k in handle}
     for name, mine, key in (
         ("global", global_coupling(sc, fc), "sfc_gbl"),
-        ("discrete", discrete_coupling(sc, fc), "sfc_dct"),
+        # corr2 keeps each row's zeroed own entry; the package leaves it out (Eq. 8)
+        ("discrete", discrete_as_the_reference(sc, fc), "sfc_dct"),
         ("region", local_coupling(sc, fc, reference["labels_used"]), "sfc_loc"),
     ):
         relative = tier4._compare_sfc(mine, reference[key])

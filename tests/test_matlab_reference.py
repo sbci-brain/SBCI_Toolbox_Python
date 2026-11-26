@@ -29,6 +29,7 @@ import pytest
 from sbci.smoothing import Endpoints, diffusion_kernel, load_eigenpairs, smooth_endpoints
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "reference"))
+from reference_coupling import discrete_as_the_reference  # noqa: E402
 from reference_geometry import as_the_reference_forms_them  # noqa: E402
 
 TOOLKIT = pathlib.Path(
@@ -281,10 +282,14 @@ def test_global_sfc_matches_matlab(legacy_matrices, reference_sfc):
 
 
 def test_discrete_sfc_matches_matlab(legacy_matrices, reference_sfc):
-    from sbci.coupling import discrete_coupling
+    """The reference's form, with each row's zeroed own entry kept as a point of ``corr2``.
 
+    The package leaves that entry out, as the paper's Eq. 8 does, with no switch back;
+    ``tests/reference/reference_coupling.py`` puts it back, so that this compares the port's
+    arithmetic and not the correction.
+    """
     sc, fc = legacy_matrices
-    relative = _compare_sfc(discrete_coupling(sc, fc), reference_sfc["sfc_dct"])
+    relative = _compare_sfc(discrete_as_the_reference(sc, fc), reference_sfc["sfc_dct"])
     assert relative < FLOAT64_TOLERANCE, f"discrete SFC differs by {relative:.3g} relative"
 
 

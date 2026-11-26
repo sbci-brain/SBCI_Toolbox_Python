@@ -245,7 +245,7 @@ Achieved so far:
 | Endpoint adjacency | bit-identical |
 | Riemannian diffusion kernel | 2.01 float32-eps |
 | Smoothed density | 5.15 float32-eps; through `smooth()`, normalized as stored, 3.14 |
-| SFC global / discrete / local | 10.4 / 88.2 / 3.6 float64-eps, identical NaN patterns |
+| SFC global / discrete / local | 10.4 / 88.2 / 3.6 float64-eps, identical NaN patterns (discrete with the reference's own-entry point put back in the test) |
 | Parcellation (`parcellate_sc.m`) | 1.9e-16 |
 | ENCORE, with the reference's errors put back | 0.5 to 44 float64-eps stage by stage; the quantities behind its 1e-10 finite difference within its own instability (PORTING.md item 21) |
 | FPCA (`ConConBasis.Fit`) | 1e-15 on every component at the reference's fixed point |

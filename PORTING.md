@@ -109,7 +109,7 @@ subject's SC and FC, compared to the port:
 | Function | Agreement | Finite values |
 | --- | --- | --- |
 | `calculate_sfc_gbl` | 10.4 float64-eps | 4758 / 4758, identical NaN pattern |
-| `calculate_sfc_dct` | 88.2 float64-eps | 4758 / 4758, identical NaN pattern |
+| `calculate_sfc_dct` | 88.2 float64-eps | 4758 / 4758, identical NaN pattern (the reference's form, put back test-side in `tests/reference/reference_coupling.py`; the package leaves a row's own entry out, item 42) |
 | `calculate_sfc_loc` | 3.6 float64-eps | 4746 / 4746, identical NaN pattern (the run's labels, the toolkit's aparc, number every region from 1, so the package's rule that label 0 is no region does not enter; item 42) |
 
 Unlike the smoothing port this agrees to full float64, because the SFC code
@@ -138,6 +138,14 @@ only for matrices that hold one, such as `to_atlas`'s.
 the reference sums plainly, and so does the port. The ico4 areas run from 57 to
 68 fsaverage vertices, and weighting by them moves `sbci.example`'s global map
 by at most 7.0e-4, r = 1.000000 with the plain one (item 42).
+
+**The discrete form's own entry, corrected.** `calculate_sfc_dct` zeroes a
+row's own entry and `corr2` keeps the zero as one more point; Eq. 8 of the 2021
+paper correlates the structural and functional connections "between ROI E and
+all other ROIs". Since item 42 the port leaves the entry out, with no switch
+back. The comparison above puts the reference's form back test-side
+(`tests/reference/reference_coupling.py`); the Desikan-level figures below
+were measured with the reference's form, before the correction.
 
 ### Measured on the HCP Young Adult cohort
 
@@ -6129,7 +6137,7 @@ what changed.
   leaves out a subject whose meshes differ and exits 1 at the end). Whether the recipes give
   the lab's 943, 422 and 913 needs the HCP's data.
 
-#### Coupling, the grid's numbering, cohorts (A1-07, A1-09, A1-10, A1-14 to A1-19, C1-17)
+#### Coupling, the grid's numbering, cohorts (A1-07 to A1-10, A1-14 to A1-19, C1-17)
 
 - **Coupling a block of rows at a time (A1-16).** `sc.coupling(fc)` expanded both connectomes
   to 5124 x 5124 and copied them twice more. Every form now reads 256 rows at a time
@@ -6143,7 +6151,21 @@ what changed.
   columns vary in both matrices, and it and item 2 say the sums are plain and the diagonal
   question is moot on connectome files, whose diagonal is zero. Weighting by the areas moves
   the example's global map by at most 7.0e-4 (r = 1.000000).
-- **Label 0 is no region (A1-10).** The region form pooled label 0 -- the medial wall and the
+- **The discrete form leaves a region's own entry out (A1-08).** Eq. (8) of the 2021 paper
+  (p. 3488) is the Pearson correlation of "the structural and functional connections between
+  ROI E and all other ROIs". `calculate_sfc_dct.m` zeroes the region's own entry, and its
+  `corr2` keeps that zero as one more point. `discrete_coupling` now leaves the entry out,
+  with no switch back. The comparisons with MATLAB put the reference's form back test-side
+  (`tests/reference/reference_coupling.py`), which gives the old results bit for bit, 20 of
+  20 recorded arrays; the 125 other coupling arrays are unchanged. On `sbci.example` a
+  Desikan region moves by up to 0.0021, a Schaefer-200 region by 0.0004 and a PALS-B12 lobe
+  by 0.032. On the eleven released subjects, subject A's Desikan-level mean goes from 0.364
+  to 0.365, and the subjects' means from 0.329-0.421 to 0.328-0.421 (0.271 to 0.370 with
+  SC's mass, either way); USAGE.md and notebook 02 now say so. The notebook was not re-run,
+  because its download cell accepts the HCP terms. Instead the lines of its cells 8 and 11
+  were run on the same 22 files, each checked against the package's index by SHA-256, after
+  the old form had printed every saved number (Longleaf job 10932970). Only those two lines of
+  saved output change; every figure and every other output is the same. The region form pooled label 0 -- the medial wall and the
   cortex a partial atlas leaves out -- as one region across both hemispheres; its vertices now
   give NaN, and the MATLAB comparison puts the reference's pooling back test-side. 29 of the
   44 atlases change, and only at label 0: Gordon has 1,358 cortical vertices there, 1,350 of

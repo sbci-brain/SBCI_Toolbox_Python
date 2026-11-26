@@ -8,6 +8,9 @@ vectors while the other two do not.
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -18,6 +21,9 @@ from sbci.coupling import (
     local_coupling,
     structure_function_coupling,
 )
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "reference"))
+from reference_coupling import discrete_as_the_reference  # noqa: E402
 
 
 @pytest.fixture
@@ -85,40 +91,80 @@ def test_triangular_input_is_symmetrized():
 # --- discrete --------------------------------------------------------------
 
 
+_SC4 = np.array(
+    [[0.0, 1.0, 5.0, 3.0], [1.0, 0.0, 2.0, 4.0], [5.0, 2.0, 0.0, 6.0], [3.0, 4.0, 6.0, 0.0]]
+)
+_FC4 = np.array(
+    [[0.0, 2.0, 3.0, 1.0], [2.0, 0.0, 9.0, 4.0], [3.0, 9.0, 0.0, 7.0], [1.0, 4.0, 7.0, 0.0]]
+)
+
+
 def test_discrete_and_global_differ_as_pearson_and_cosine():
     """Both worked out by hand on the same row, which pins each formula.
 
-    sc row 0 = [0, 1, 5], fc row 0 = [0, 2, 3].
+    sc row 0 = [0, 1, 5, 3], fc row 0 = [0, 2, 3, 1].
 
-    Cosine (global): dot = 0*0 + 1*2 + 5*3 = 17, |sc| = sqrt(26),
-    |fc| = sqrt(13), so 17 / sqrt(338) = 0.9246781.
+    Cosine (global): dot = 0*0 + 1*2 + 5*3 + 3*1 = 20, |sc| = sqrt(35),
+    |fc| = sqrt(14), so 20 / sqrt(490) = 0.9035079.
 
-    Pearson (discrete): centring gives sc = [-2, -1, 3] and
-    fc = [-5/3, 1/3, 4/3]; dot = 10/3 - 1/3 + 4 = 7, |sc| = sqrt(14),
-    |fc| = sqrt(42)/3, so 7 / (sqrt(14) sqrt(42) / 3) = 0.8660254.
+    Pearson (discrete) over the other entries alone, [1, 5, 3] and [2, 3, 1]
+    (Eq. 8: "all other ROIs"): centring gives sc = [-2, 2, 0] and fc = [0, 1, -1];
+    dot = 2, |sc| = sqrt(8), |fc| = sqrt(2), so 2 / 4 = 0.5.
     """
-    sc = np.array([[0.0, 1.0, 5.0], [1.0, 0.0, 2.0], [5.0, 2.0, 0.0]])
-    fc = np.array([[0.0, 2.0, 3.0], [2.0, 0.0, 9.0], [3.0, 9.0, 0.0]])
-
-    assert global_coupling(sc, fc)[0] == pytest.approx(17 / np.sqrt(338))
-    assert discrete_coupling(sc, fc)[0] == pytest.approx(7 / (np.sqrt(14) * np.sqrt(42) / 3))
+    assert global_coupling(_SC4, _FC4)[0] == pytest.approx(20 / np.sqrt(490))
+    assert discrete_coupling(_SC4, _FC4)[0] == pytest.approx(0.5)
 
     # And they are genuinely different numbers, not the same one twice.
-    assert global_coupling(sc, fc)[0] != pytest.approx(discrete_coupling(sc, fc)[0])
+    assert global_coupling(_SC4, _FC4)[0] != pytest.approx(discrete_coupling(_SC4, _FC4)[0])
+
+
+def test_discrete_leaves_each_regions_own_entry_out():
+    """The reference's corr2 kept the zeroed own entry as a point; Eq. 8 has the others alone.
+
+    On the row above, corr2 over [0, 1, 5, 3] and [0, 2, 3, 1] centres them to
+    [-9/4, -5/4, 11/4, 3/4] and [-3/2, 1/2, 3/2, -1/2]: dot = 13/2, |sc|^2 = 59/4,
+    |fc|^2 = 5, so 6.5 / sqrt(73.75) = 0.7569; the package gives 0.5, the others' Pearson.
+    """
+    assert np.corrcoef(_SC4[0], _FC4[0])[0, 1] == pytest.approx(6.5 / np.sqrt(73.75))
+    others = [np.corrcoef(np.delete(_SC4[i], i), np.delete(_FC4[i], i))[0, 1] for i in range(4)]
+    np.testing.assert_allclose(discrete_coupling(_SC4, _FC4), others, rtol=1e-12)
+
+
+def test_the_matlab_comparisons_put_the_reference_form_back():
+    """tests/reference/reference_coupling.py: corr2 over each whole row, as calculate_sfc_dct.m.
+
+    The package has no switch back to it; the comparisons with MATLAB use this.
+    """
+    assert discrete_as_the_reference(_SC4, _FC4)[0] == pytest.approx(6.5 / np.sqrt(73.75))
+    whole = [np.corrcoef(_SC4[i], _FC4[i])[0, 1] for i in range(4)]
+    np.testing.assert_allclose(discrete_as_the_reference(_SC4, _FC4), whole, rtol=1e-12)
+    np.testing.assert_allclose(
+        discrete_as_the_reference(np.triu(_SC4), np.triu(_FC4), triangular=True), whole, rtol=1e-12
+    )
+
+
+def test_a_profile_constant_over_the_other_regions_has_no_discrete_coupling():
+    """Its own zero was its only change, and corr2 correlated that zero against the rest."""
+    sc, fc = _SC4.copy(), _FC4.copy()
+    fc[0, 1:] = fc[1:, 0] = 0.5  # region 0's FC is the same with every other region
+    assert np.isnan(discrete_coupling(sc, fc)[0])
+    assert np.isfinite(np.corrcoef(sc[0], fc[0])[0, 1])  # what corr2 over the whole row gave
 
 
 def test_centring_is_what_separates_the_two_forms():
     """Shift a row uniformly and only the cosine moves.
 
     The diagonal is cleared after any shift, so a shifted matrix is not a
-    uniformly shifted *row*. Comparing the helpers directly avoids that.
+    uniformly shifted *row*. Comparing the helpers directly avoids that; the
+    Pearson form leaves the row's own entry, here its first, out.
     """
-    from sbci.coupling import _cosine_rows, _pearson_rows
+    from sbci.coupling import _cosine_rows, _pearson_others
 
-    sc = np.array([[1.0, 2.0, 6.0]])
-    fc = np.array([[2.0, 3.0, 4.0]])
+    sc = np.array([[0.0, 1.0, 2.0, 6.0]])
+    fc = np.array([[0.0, 2.0, 3.0, 4.0]])
+    own = np.array([0])
 
-    np.testing.assert_allclose(_pearson_rows(sc, fc), _pearson_rows(sc, fc + 10.0))
+    np.testing.assert_allclose(_pearson_others(sc, fc, own), _pearson_others(sc, fc + 10.0, own))
     assert not np.allclose(_cosine_rows(sc, fc), _cosine_rows(sc, fc + 10.0))
 
 
@@ -160,22 +206,35 @@ def test_a_region_that_is_nan_throughout_is_skipped_not_spread():
 
 
 def test_to_atlas_matrices_with_an_empty_region_couple_region_by_region(connectome):
-    """End to end: an atlas with a region that has no cortical vertex, SC by mass and FC by mean."""
+    """End to end: an atlas with a region that has no cortical vertex, SC by mass and FC by mean.
+
+    Four regions of one vertex each, so that every region has three others to be
+    correlated over: Eq. 8 leaves a region's own entry out, and two regions would
+    leave each one point, no correlation.
+    """
     from sbci.atlas import Atlas
 
     fc, _ = _toy_pair(connectome)
-    gappy = Atlas(name="gappy", labels=np.array([1, 1, 2, 2, 0]), names=("A", "B", "C"))
-    full = Atlas(name="full", labels=np.array([1, 1, 2, 2, 0]), names=("A", "B"))
+    labels = np.array([1, 2, 3, 4, 0])
+    gappy = Atlas(name="gappy", labels=labels, names=("A", "B", "C", "D", "E"))
+    full = Atlas(name="full", labels=labels, names=("A", "B", "C", "D"))
     sc_m, fc_m = connectome.to_atlas(gappy), fc.to_atlas(gappy)
-    assert np.isnan(fc_m[2]).all() and (sc_m[2] == 0.0).all()
+    assert np.isnan(fc_m[4]).all() and (sc_m[4] == 0.0).all()
     result = discrete_coupling(sc_m, fc_m)
-    assert np.isnan(result[2])
+    assert np.isnan(result[4]) and np.isfinite(result[:4]).all()
     np.testing.assert_allclose(
-        result[:2], discrete_coupling(connectome.to_atlas(full), fc.to_atlas(full))
+        result[:4], discrete_coupling(connectome.to_atlas(full), fc.to_atlas(full))
     )
     # both by mean, so both carry the NaN row
     both = discrete_coupling(connectome.to_atlas(gappy, how="mean"), fc_m)
-    assert np.isnan(both[2]) and np.isfinite(both[:2]).all()
+    assert np.isnan(both[4]) and np.isfinite(both[:4]).all()
+
+
+def test_two_regions_leave_each_one_point_and_no_correlation():
+    """With its own entry left out, a region of a two-region atlas has one other: no correlation."""
+    sc = np.array([[0.0, 2.0], [2.0, 0.0]])
+    fc = np.array([[0.0, 0.5], [0.5, 0.0]])
+    assert np.isnan(discrete_coupling(sc, fc)).all()
 
 
 def test_an_empty_region_does_not_bring_back_a_region_without_sc():
@@ -553,8 +612,12 @@ def _usable_whole(sc, fc):
 
 
 def _as_on_the_whole_matrices(form, sc, fc, labels=None, triangular=False, min_area=MIN_AREA):
-    """Each form as the package computed it before A1-16: on the whole usable block at once."""
-    from sbci.coupling import _cosine_rows, _pearson_rows
+    """Each form as the package computed it before A1-16: on the whole usable block at once.
+
+    ``"discrete, the reference's"`` is the discrete form as it was before A1-08 too, corr2
+    over whole rows, the zeroed own entry kept.
+    """
+    from sbci.coupling import _cosine_rows
 
     sc, fc = _whole(sc, fc, triangular, clear=form != "global")
     usable = _usable_whole(sc, fc)
@@ -565,8 +628,9 @@ def _as_on_the_whole_matrices(form, sc, fc, labels=None, triangular=False, min_a
     sc_u, fc_u = sc[block], fc[block]
     if form == "global":
         out[usable] = _cosine_rows(sc_u, fc_u)
-    elif form == "discrete":
-        out[usable] = _pearson_rows(sc_u, fc_u)
+    elif form == "discrete, the reference's":  # corr2 over whole rows, as before item 42
+        centred = (m - m.mean(axis=1, keepdims=True) for m in (sc_u, fc_u))
+        out[usable] = _cosine_rows(*centred)
     else:
         labels_u = np.asarray(labels).ravel()[usable]
         result = np.full(sc_u.shape[0], np.nan)
@@ -597,6 +661,7 @@ def _reference(form, sc, fc, labels=None, triangular=False, min_area=MIN_AREA):
         if form == "global":
             out[vertex] = cosine(a, b)
         elif form == "discrete":
+            a, b = np.delete(a, k), np.delete(b, k)
             out[vertex] = cosine(a - a.mean(), b - b.mean())
         elif labels[vertex] != 0:
             member = labels[index] == labels[vertex]
@@ -651,7 +716,11 @@ def test_blocks_give_the_whole_matrix_computation_to_the_bit(monkeypatch, block,
     """Every row is summed as it was on the whole matrices: the results are the same bits.
 
     Selecting a block's columns with ``block[:, keep]`` lays the result out column by
-    column, which sums each row in another order and moved it by up to 5e-15.
+    column, which sums each row in another order and moved it by up to 5e-15. The
+    discrete form is held to the whole matrices' bits through the reference's form the
+    MATLAB comparisons use (``tests/reference/reference_coupling.py``), which is the
+    package's discrete form before A1-08; leaving the own entry out is new arithmetic,
+    held to its definition by the test above.
     """
     from sbci import coupling
 
@@ -662,6 +731,9 @@ def test_blocks_give_the_whole_matrix_computation_to_the_bit(monkeypatch, block,
         sc, fc = np.triu(np.nan_to_num(sc)), np.triu(np.nan_to_num(fc))
     labels = np.repeat([0, 1, 2, 3], n // 4)
     for form, got in _three_forms(sc, fc, labels, triangular, min_area=3):
+        if form == "discrete":
+            form = "discrete, the reference's"
+            got = discrete_as_the_reference(sc, fc, triangular=triangular)
         expected = _as_on_the_whole_matrices(form, sc, fc, labels, triangular, min_area=3)
         np.testing.assert_array_equal(got, expected, err_msg=form)
 

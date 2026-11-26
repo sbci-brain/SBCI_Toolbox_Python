@@ -348,7 +348,7 @@ atlas = sbci.load_atlas("Desikan")
 
 whole = sc.coupling(fc, scope="global")                         # (5124,), mean 0.217
 local = sc.coupling(fc, scope="region", labels=atlas.labels)    # (5124,), mean 0.595
-regions = sc.coupling(fc, scope="discrete", atlas=atlas)        # (68,), mean 0.364
+regions = sc.coupling(fc, scope="discrete", atlas=atlas)        # (68,), mean 0.365
 sc.plot(whole, mesh="fsaverage")
 ```
 
@@ -356,10 +356,12 @@ sc.plot(whole, mesh="fsaverage")
 and any vertex whose profile is constant, and in the region form the vertices
 of label 0, the cortex the atlas leaves out. Local coupling runs higher than
 global because neighbouring vertices inside a region share both structure and
-function. `scope="discrete"` is the Pearson form. With `atlas=`, as above, it
-gives one value per region from the two atlas matrices, like for like: FC's
-mean correlation (`to_atlas` averages it through Fisher-z) against SC's mean
-density, `how="mean"`; `discrete_coupling(sc.to_atlas(atlas, how="mean"),
+function. `scope="discrete"` is Eq. 8 of the SBCI paper (Cole et al., *Human
+Brain Mapping*, 2021): the Pearson correlation of a region's SC and FC
+profiles over the other regions, its own entry left out. With `atlas=`, as
+above, it gives one value per region from the two atlas matrices, like for
+like: FC's mean correlation (`to_atlas` averages it through Fisher-z) against
+SC's mean density, `how="mean"`; `discrete_coupling(sc.to_atlas(atlas, how="mean"),
 fc.to_atlas(atlas))` gives the same. SC's `to_atlas` default, `"mass"`, grows
 with the regions' size, which would then enter the result. Without `atlas=` the
 form takes the grid's own matrices, as the MATLAB reference was run. `labels=`
@@ -367,7 +369,7 @@ also takes an atlas, or its name.
 
 On the eleven young adults, global coupling averages 0.200 to 0.268 per
 subject, within-region coupling 0.595 to 0.679, and the Desikan-level form
-0.329 to 0.421 (0.271 to 0.370 with SC's mass, as these pages had it until
+0.328 to 0.421 (0.271 to 0.370 with SC's mass, as these pages had it until
 October 2026).
 The maps agree across subjects (r = 0.53 to 0.71) and follow the gradient
 coupling is known for (Vázquez-Rodríguez et al., PNAS 2019; Baum et al., PNAS
@@ -388,8 +390,9 @@ cortical vertices then have negative coupling, and setting negative FC to zero
 instead raises coupling everywhere (0.30 to 0.38 over unimodal regions, 0.19 to
 0.30 over association regions) while keeping the map's pattern (r = 0.88 to
 0.96 subject by subject) -- and **`discrete_coupling` is
-a Pearson correlation, not a cosine**, matching MATLAB's `corr2`, while global
-and region are uncentred cosine similarity.
+a Pearson correlation over the other regions, not a cosine**, as MATLAB's
+`corr2` is (which also counts the zeroed own entry), while global and region
+are uncentred cosine similarity.
 
 ## `plot` — a surface figure
 
