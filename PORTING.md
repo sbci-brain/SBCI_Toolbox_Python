@@ -5959,6 +5959,39 @@ it is applied here on its own; this item records them as they land.
   gains six tests and counts the halved tries in the existing ones. Not run: the GPU's twin
   tests, which need a GPU.
 
+### The low-severity fixes, applied by area, 26 November 2026
+
+The review's low items, each checked for being right by itself before it was applied: its
+check fails before and passes after, and what a proposal claimed was checked against the code
+and against runs. Where a proposal was wrong, or claimed more than it showed, the entry says
+what changed.
+
+#### FPCA's deflation and scores (A5-03, A5-06, A5's notes)
+
+- **The deflation's projector (A5-03).** Each component after the first is the leading
+  eigenvector of `P M P'`, with the reference's `P = I - K (K'GK)^-1 K'G` for the earlier
+  components `K` and the areas `G`. `P` is orthogonal in the areas but oblique in the
+  Euclidean sense, so the component lies in the complement of the earlier ones without being
+  the best fit there, though the docstrings said it was. They now say what the default does,
+  and `fit_basis(projector="orthogonal")`, also through `reduce()`, takes the eigenvector of
+  `Pi M Pi`, the Euclidean-orthogonal projector onto the same complement. The default is the
+  reference's and gives the same 671 arrays, bit for bit, in 133 fits, three of them on the
+  ico4 grid. Against the constrained optimum found by BFGS on 8 synthetic cohorts, the option
+  lies within 1.2e-6 degree of it and is stationary to 1.6e-8; the default lies 0.004 to 0.11
+  degree off under ico4 weights and 0.3 to 4.4 degrees off under weights drawn from 0.2 to 1.8
+  times their mean. The proposal's "P' != P unless G is a multiple of the identity" was too
+  strong (they agree whenever G maps the span of K onto itself), and its distances left out a
+  noise component; both are corrected.
+- **The scores' units (A5-06).** A score column has unit length over the training subjects,
+  and the size is in `scales`: `scores[i, k] * scales[k]` is the coefficient on
+  `psi_k psi_k'`, in the connectome's units, with `psi_k` of unit length; a scale of exactly
+  0 leaves a column of zeros. Multiplying a cohort by 1000 leaves the scores and basis within
+  1e-15 and multiplies the scales by 1000.000000.
+- **And.** `Reduction.explained` names `explained ** 2`; the CUDA advice says "a cluster's CUDA
+  module", not one cluster's; BLUEPRINT and one test no longer say a basis is fetched, or that
+  `smooth()` looks for one -- a search of every tracked file finds no current claim that it
+  does.
+
 ## Status
 
 All seven ports are done and verified, and the reviews of 5 to 7 October
