@@ -27,6 +27,7 @@ registers them on a CUDA GPU instead (USAGE.md, *Running the alignments on a GPU
 
 from __future__ import annotations
 
+import argparse
 import csv
 import sys
 import textwrap
@@ -1363,34 +1364,84 @@ def coupling_plot(values: np.ndarray, cc):
     )
 
 
-def main(argv: list[str]) -> int:
-    if len(argv) < 3:
-        print(__doc__)
-        return 2
-    cohort_dir, out = Path(argv[1]), Path(argv[2])
-    skip_cohort = "--skip-cohort" in argv
-    only_cohort = "--only-cohort" in argv
-    no_conseal = "--no-conseal" in argv
-    surfaces_only = "--surfaces-only" in argv  # the rendered surface figures, no registrations
-    only_recovery = "--only-recovery" in argv  # the known-warp figures alone
-    only_migration = "--only-migration" in argv  # the warp-migration figure alone
+def parse(argv: list[str] | None = None) -> argparse.Namespace:
+    """The command line; a flag it does not know stops it before any work starts.
+
+    Flags are taken whole, never by an abbreviation, as they were read before; and the
+    flags of ``--full-cohort`` stop it without that flag, where they were ignored and the
+    full set of documentation figures was drawn instead.
+    """
+    parser = argparse.ArgumentParser(
+        prog="hcp_figures.py",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        allow_abbrev=False,
+    )
+    parser.add_argument("cohort", type=Path, help="the cohort directory (manifest.csv, SC, FC)")
+    parser.add_argument(
+        "out", type=Path, help="where the figures go (given docs/figures, over the committed ones)"
+    )
+    parser.add_argument("--skip-cohort", action="store_true", help="leave out the cohort figures")
+    parser.add_argument("--only-cohort", action="store_true", help="the cohort figures alone")
+    parser.add_argument("--no-conseal", action="store_true", help="register with ENCORE alone")
+    parser.add_argument(
+        "--surfaces-only",
+        action="store_true",
+        help="the rendered surface figures, no registrations",
+    )
+    parser.add_argument("--only-recovery", action="store_true", help="the known-warp figures alone")
+    parser.add_argument(
+        "--only-migration", action="store_true", help="the warp-migration figure alone"
+    )
+    parser.add_argument(
+        "--anatomy", type=Path, help="the first subject's pipeline directory, for the migration"
+    )
+    parser.add_argument("--device", default=None, help="cpu (the default), or gpu: a CUDA GPU")
+    parser.add_argument("--dataset", default=None, help="the cohort's name in the titles")
+    full = parser.add_argument_group("a whole cohort against an open-access trait")
+    full.add_argument("--full-cohort", type=Path, help="the cohort's SC files")
+    full.add_argument("--traits", type=Path, help="the open-access table (needed with it)")
+    full.add_argument("--groups", type=Path, help="each subject's family, as clusters")
+    full.add_argument("--rank", type=int, help="the functional PCA's rank (20)")
+    full.add_argument("--candidates", type=int, help="the fit's starting points (1)")
+    full.add_argument("--covariates", type=Path, help="further covariates, such as head size")
+    full.add_argument("--full-fc", type=Path, help="the cohort's FC: its coupling instead")
+    args = parser.parse_args(argv)
+    if args.full_cohort is None:
+        named = ("traits", "groups", "rank", "candidates", "covariates", "full_fc")
+        given = [f"--{name.replace('_', '-')}" for name in named if getattr(args, name) is not None]
+        if given:
+            parser.error(f"{', '.join(given)} only go with --full-cohort")
+    elif args.traits is None:
+        parser.error("--full-cohort needs --traits, a table of open-access measures")
+    args.rank = 20 if args.rank is None else args.rank
+    args.candidates = 1 if args.candidates is None else args.candidates
+    return args
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse(argv)
+    cohort_dir, out = args.cohort, args.out
+    skip_cohort = args.skip_cohort
+    only_cohort = args.only_cohort
+    no_conseal = args.no_conseal
+    surfaces_only = args.surfaces_only  # the rendered surface figures, no registrations
+    only_recovery = args.only_recovery  # the known-warp figures alone
+    only_migration = args.only_migration  # the warp-migration figure alone
     # --full-cohort DIR --traits CSV: the full cohort's SC files and an open-access table;
     # draws the FPCA-against-a-trait figures from them and nothing else.
-    if "--full-cohort" in argv:
-        if "--traits" not in argv:
-            print("--full-cohort needs --traits, a table of open-access measures", file=sys.stderr)
-            return 2
-        directory = Path(argv[argv.index("--full-cohort") + 1])
-        traits = Path(argv[argv.index("--traits") + 1])
-        groups = Path(argv[argv.index("--groups") + 1]) if "--groups" in argv else None
-        rank = int(argv[argv.index("--rank") + 1]) if "--rank" in argv else 20
-        candidates = int(argv[argv.index("--candidates") + 1]) if "--candidates" in argv else 1
+    if args.full_cohort is not None:
+        directory = args.full_cohort
+        traits = args.traits
+        groups = args.groups
+        rank = args.rank
+        candidates = args.candidates
         # --covariates CSV: further covariates for every test, such as head size
-        extra = Path(argv[argv.index("--covariates") + 1]) if "--covariates" in argv else None
+        extra = args.covariates
         out.mkdir(parents=True, exist_ok=True)
-        if "--full-fc" in argv:
+        if args.full_fc is not None:
             # --full-fc DIR: the cohort's FC files; the coupling analysis instead of the FPCA
-            fc_directory = Path(argv[argv.index("--full-fc") + 1])
+            fc_directory = args.full_fc
             print("full cohort coupling", flush=True)
             cohort_coupling(out, directory, fc_directory, traits, groups=groups, covariates=extra)
             return 0
@@ -1407,14 +1458,10 @@ def main(argv: list[str]) -> int:
         return 0
     # --anatomy DIR: the first subject's pipeline directory (its FreeSurfer ?h.sulc and
     # registered spheres), for the warp-migration figure; skipped without it.
-    anatomy = None
-    if "--anatomy" in argv:
-        anatomy = Path(argv[argv.index("--anatomy") + 1])
-        argv = [a for a in argv if a not in ("--anatomy", str(anatomy))]
+    anatomy = args.anatomy
     device = "cpu"
-    if "--device" in argv:
-        device = argv[argv.index("--device") + 1]
-        argv = [a for a in argv if a not in ("--device", device)]
+    if args.device is not None:
+        device = args.device
         from sbci import _device
 
         try:  # before the cohort is loaded, not after the single-subject figures
@@ -1423,9 +1470,8 @@ def main(argv: list[str]) -> int:
             print(f"--device {device}: {exc}", file=sys.stderr)
             return 2
     global DATASET
-    if "--dataset" in argv:
-        DATASET = argv[argv.index("--dataset") + 1]
-        argv = [a for a in argv if a not in ("--dataset", DATASET)]
+    if args.dataset is not None:
+        DATASET = args.dataset
     out.mkdir(parents=True, exist_ok=True)
     subjects, functional = load_cohort(cohort_dir)
     print(f"loaded {len(subjects)} {DATASET} subjects", flush=True)
@@ -1476,4 +1522,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv))
+    sys.exit(main())

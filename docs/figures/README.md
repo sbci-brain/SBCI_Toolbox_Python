@@ -15,7 +15,9 @@ sbci download hcp-ya --out hcp-ya
 python scripts/hcp_figures.py hcp-ya docs/figures --anatomy PIPELINE/SUBJECT
 ```
 
-which needs the plotting extra, and the render extra for PyVista.
+which needs the plotting extra, and the render extra for PyVista. It writes
+over the committed figures in `docs/figures`; to try it, name another
+directory. A flag it does not know stops it before anything starts.
 `--anatomy` names the tutorial subject's pipeline directory, for the FreeSurfer sulcal
 depth and registered spheres the warp-migration figure reads; without it that
 figure is skipped. The set took about three hours on eight cores, most of
