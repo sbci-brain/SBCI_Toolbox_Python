@@ -34,6 +34,7 @@ the MATLAB (``smooth(..., eigenpairs=find_basis())``); ``sbci basis`` fetches th
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import json
 import numbers
@@ -41,6 +42,7 @@ import os
 import re
 import tarfile
 import time
+import warnings
 from collections.abc import Callable, Iterable
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -303,6 +305,61 @@ def _write_data_use(manifest: dict, out: Path, report) -> None:
 
 # --- the transfer --------------------------------------------------------------------------
 
+#: flock's errors that say the filesystem keeps no locks, not that another download holds one.
+_NO_LOCKS = frozenset(
+    getattr(errno, name)
+    for name in ("ENOLCK", "ENOSYS", "EOPNOTSUPP", "ENOTSUP")
+    if hasattr(errno, name)
+)
+#: Folders already warned that they keep no locks: the warning comes once for each.
+_UNLOCKED: set = set()
+
+
+def _lock(handle, partial: Path, name: str) -> bool:
+    """Lock the sidecar open as ``handle``: True when locked, False on a filesystem without locks.
+
+    Only an answer that the lock is held (BlockingIOError, EWOULDBLOCK or EAGAIN) means
+    another download: flock answering ENOLCK, ENOSYS or EOPNOTSUPP says the filesystem keeps
+    no locks -- a Lustre mounted without them answers ENOSYS -- where no download could ever
+    take one, and the download goes on without it, with a warning, once for the folder.
+    Any other error is said as itself.
+    """
+    held = OSError(
+        f"another download is writing {name} into {partial.parent}; wait for it, or "
+        "download into another folder"
+    )
+    if os.name == "nt":  # pragma: no cover - Windows has no flock
+        import msvcrt
+
+        handle.seek(0)
+        try:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            raise held from None
+        return True
+    import fcntl
+
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:  # the lock is the other download's, and stays its
+        raise held from None
+    except OSError as error:
+        if error.errno not in _NO_LOCKS:
+            raise OSError(
+                f"{partial.parent} could not be locked for {name}: {error.strerror}"
+            ) from None
+        if partial.parent not in _UNLOCKED:
+            _UNLOCKED.add(partial.parent)
+            warnings.warn(
+                f"{partial.parent} is on a filesystem that keeps no file locks "
+                f"({error.strerror}), so sbci cannot keep two downloads into it apart; it "
+                "goes on without the lock. Run one download at a time into this folder.",
+                RuntimeWarning,
+                stacklevel=4,
+            )
+        return False
+    return True
+
 
 @contextmanager
 def _owned(partial: Path, name: str):
@@ -312,26 +369,16 @@ def _owned(partial: Path, name: str):
     between them, and the bytes that came would be blamed on the server. The lock is
     advisory, on a sidecar beside the part, held while the part is written, verified and
     moved onto its destination; the sidecar goes with it. A download that cannot take the
-    lock is told whose it is.
+    lock is told whose it is. On a filesystem that keeps no locks the download goes on
+    without one, with a warning (:func:`_lock`).
     """
     lock = partial.with_name(partial.name + ".lock")
     handle = open(lock, "a+")
     try:
-        if os.name == "nt":  # pragma: no cover - Windows has no flock
-            import msvcrt
-
-            handle.seek(0)
-            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        handle.close()  # the lock is the other download's, and stays its
-        raise OSError(
-            f"another download is writing {name} into {partial.parent}; wait for it, or "
-            "download into another folder"
-        ) from None
+        _lock(handle, partial, name)
+    except BaseException:
+        handle.close()  # a lock held is the other download's, and stays its
+        raise
     try:
         yield
     finally:

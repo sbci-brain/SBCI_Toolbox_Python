@@ -1061,3 +1061,35 @@ def test_a_guestbook_question_other_than_the_terms_is_refused_not_answered(tmp_p
     Repository.guestbook = dict(UNC_GUESTBOOK, customQuestions=[asked])
     download.fetch_cohort(tmp_path / "again", subjects="B", modalities="sc", **QUIET)
     assert (tmp_path / "again" / "sub-B_sc.h5").read_bytes() == FILES[("sub-B", "sc")]
+
+
+def test_a_filesystem_without_locks_warns_and_goes_on(tmp_path, repository, monkeypatch):
+    """ENOLCK from flock was taken for another download's lock: none could succeed (A6-04)."""
+    import errno
+    import fcntl
+    import os
+
+    real = fcntl.flock
+
+    def no_locks(handle, operation):
+        raise OSError(errno.ENOLCK, os.strerror(errno.ENOLCK))
+
+    monkeypatch.setattr(fcntl, "flock", no_locks)
+    with pytest.warns(RuntimeWarning, match="keeps no file locks"):
+        written = download.fetch_cohort(tmp_path, subjects="B", **QUIET)
+    assert [p.read_bytes() for p in written] == [FILES[("sub-B", m)] for m in ("sc", "fc")]
+    assert not list(tmp_path.glob("*.lock"))
+
+    def broken(handle, operation):
+        raise OSError(errno.EIO, os.strerror(errno.EIO))
+
+    monkeypatch.setattr(fcntl, "flock", broken)
+    with pytest.raises(OSError, match="could not be locked") as raised:
+        download.fetch_cohort(tmp_path / "eio", subjects="B", **QUIET)
+    assert "another download" not in str(raised.value)
+    monkeypatch.setattr(fcntl, "flock", real)
+    held = tmp_path / "held"  # a lock really held is still another download's
+    held.mkdir()
+    with download._owned(held / "sub-B_sc.h5.part", "sub-B_sc.h5"):
+        with pytest.raises(OSError, match="another download is writing sub-B_sc.h5"):
+            download.fetch_cohort(tmp_path / "held", subjects="B", modalities="sc", **QUIET)

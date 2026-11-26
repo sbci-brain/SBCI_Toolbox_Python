@@ -5855,6 +5855,24 @@ it is applied here on its own; this item records them as they land.
   the demo server lists it; its two new tests fail on the earlier code and on the review's
   proposal.
 
+### A filesystem without file locks (A6-04), 26 November 2026
+
+- **The problem.** A download holds a lock beside each file it writes, so that two downloads
+  into one folder cannot append to the same part. Any error from `flock` was taken for
+  another download's lock, so on a filesystem that keeps no locks -- ENOLCK, or ENOSYS on a
+  Lustre mounted without them, as on many clusters -- every download failed, saying another
+  download was writing.
+- **The fix.** Only `BlockingIOError` (EWOULDBLOCK or EAGAIN), the answer that the lock is
+  held, means another download. ENOLCK, ENOSYS or EOPNOTSUPP mean the filesystem keeps no
+  locks: a `RuntimeWarning`, once a folder, says to run one download at a time there, and the
+  download goes on without the lock. Any other error is said as itself. The review's
+  proposal also changed how the lock's sidecar is taken and removed (A6-10, A6-16); those are
+  low items, not applied here.
+- **Checked.** With `flock` answering ENOLCK, the review's check went from "another download
+  is writing" to the download completing with the warning; a lock really held is still
+  refused, and EIO is said as itself. The new test in `tests/test_download.py` fails on the
+  earlier code.
+
 ## Status
 
 All seven ports are done and verified, and the reviews of 5 to 7 October
