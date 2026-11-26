@@ -487,6 +487,9 @@ class Repository(BaseHTTPRequestHandler):
     chunked = False  # bodies in chunks, so a cut inside one raises IncompleteRead
     signatures: list = []
     cut: list = []  # bytes to send before closing, one entry a store request
+    busy: list = []  # (status, Retry-After or None) to answer first, one an access GET
+    busy_post: list = []  # the same, one entry a POST, answered before it is recorded
+    posts: list = []  # every POST that came, recorded or not
 
     def log_message(self, *args):
         """Keep the test output quiet."""
@@ -495,6 +498,16 @@ class Repository(BaseHTTPRequestHandler):
         body = json.dumps(payload).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _busy(self, status, after):
+        """Busy, as a server or the proxy before it says so, with or without a Retry-After."""
+        body = json.dumps({"status": "ERROR", "message": "Service Unavailable"}).encode()
+        self.send_response(status)
+        if after is not None:
+            self.send_header("Retry-After", after)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -537,7 +550,9 @@ class Repository(BaseHTTPRequestHandler):
         parsed = urllib.parse.urlsplit(self.path)
         query = urllib.parse.parse_qs(parsed.query)
         Repository.requests.append((parsed.path, self.headers.get("Range")))
-        if parsed.path.startswith("/api/access/datafile/"):
+        if parsed.path.startswith("/api/access/datafile/") and self.busy:
+            self._busy(*self.busy.pop(0))
+        elif parsed.path.startswith("/api/access/datafile/"):
             file_id = int(parsed.path.rsplit("/", 1)[1])
             signature = query.get("signature", [None])[0]
             if self._blob(file_id) is None:
@@ -570,6 +585,10 @@ class Repository(BaseHTTPRequestHandler):
         """A guestbook answered: a signed address for the file."""
         parsed = urllib.parse.urlsplit(self.path)
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        Repository.posts.append(parsed.path)
+        if self.busy_post:
+            self._busy(*self.busy_post.pop(0))
+            return
         Repository.answers.append(body)
         file_id = int(parsed.path.rsplit("/", 1)[1])
         port = self.server.server_address[1]
@@ -585,6 +604,7 @@ def repository(monkeypatch):
     Repository.redirect, Repository.ignore_range = True, False
     Repository.guestbook, Repository.refuse_signed = None, False
     Repository.single_use, Repository.signatures, Repository.chunked = False, [], False
+    Repository.busy, Repository.busy_post, Repository.posts = [], [], []
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Repository)
     threading.Thread(target=httpd.serve_forever, args=(0.05,), daemon=True).start()
     url = f"http://127.0.0.1:{httpd.server_address[1]}"
@@ -1213,3 +1233,73 @@ def test_without_locks_a_download_removes_only_its_own_sidecar(tmp_path, monkeyp
     assert lock.exists()
     d.__exit__(None, None, None)
     assert not lock.exists()
+
+
+def test_a_busy_server_is_asked_again_after_its_retry_after(tmp_path, repository, monkeypatch):
+    """One 503 ended an 85 GB run; 429, 500, 502, 503 and 504 are asked again (A6-08)."""
+    pauses = []
+    monkeypatch.setattr(download.time, "sleep", pauses.append)
+    Repository.busy = [
+        (503, None),
+        (429, "7"),
+        (503, "100000"),
+        (502, "Wed, 21 Oct 2015 07:28:00 GMT"),
+    ]
+    download.fetch_cohort(tmp_path, subjects="B", modalities="sc", **QUIET)
+    assert (tmp_path / "sub-B_sc.h5").read_bytes() == FILES[("sub-B", "sc")]
+    assert pauses == [2.0, 7.0, download.LONGEST_PAUSE, 0.0]  # 2, 4 ..., or its own, bounded
+    Repository.busy = [(503, None)] * download.BUSY_TRIES
+    with pytest.raises(OSError, match="answered 503 for fc_01.tar 5 times, so it is busy"):
+        download.fetch_cohort(tmp_path, subjects="B", modalities="fc", **QUIET)
+    Repository.busy = [(404, None)]  # not busy: said at once
+    pauses.clear()
+    with pytest.raises(OSError, match="answered 404 for fc_01.tar"):
+        download.fetch_cohort(tmp_path, subjects="B", modalities="fc", **QUIET)
+    assert pauses == []
+
+
+def test_a_guestbook_answer_is_posted_again_only_where_it_was_not_taken(
+    tmp_path, repository, monkeypatch
+):
+    """Dataverse records an answer when it is posted: a POST is asked again on 429 and 503."""
+    pauses = []
+    monkeypatch.setattr(download.time, "sleep", pauses.append)
+    Repository.guestbook = UNC_GUESTBOOK
+    Repository.busy_post = [(503, "1"), (429, None)]
+    download.fetch_cohort(tmp_path, subjects="B", modalities="sc", **QUIET)
+    assert (tmp_path / "sub-B_sc.h5").read_bytes() == FILES[("sub-B", "sc")]
+    assert len(Repository.posts) == 3 and Repository.answers == [AGREED]
+    assert pauses == [1.0, 4.0]
+    for status in (500, 502, 504):  # the answer may have been recorded: not posted again
+        Repository.posts, Repository.busy_post = [], [(status, None)]
+        with pytest.raises(OSError, match=f"answered {status}"):
+            download.fetch_cohort(tmp_path / str(status), subjects="B", modalities="sc", **QUIET)
+        assert len(Repository.posts) == 1
+
+
+def test_the_pause_is_the_retry_after_in_seconds_or_as_a_date():
+    """RFC 9110 gives Retry-After as seconds or an HTTP date, in any of its three forms."""
+    from datetime import datetime, timedelta, timezone
+    from email.message import Message
+    from email.utils import format_datetime
+    from urllib.error import HTTPError
+
+    def busy(after):
+        headers = Message()
+        if after is not None:
+            headers["Retry-After"] = after
+        return HTTPError("http://127.0.0.1:1/x", 503, "Service Unavailable", headers, None)
+
+    soon = datetime.now(timezone.utc) + timedelta(seconds=30)
+    assert download._pause(busy("7"), 1) == 7.0
+    assert download._pause(busy(None), 3) == 8.0
+    assert download._pause(busy("100000"), 1) == download.LONGEST_PAUSE
+    for date in (
+        format_datetime(soon, usegmt=True),  # IMF-fixdate
+        soon.strftime("%A, %d-%b-%y %H:%M:%S GMT"),  # the obsolete RFC 850 form
+        soon.strftime("%a %b %d %H:%M:%S %Y"),  # asctime's, which carries no zone: UTC
+    ):
+        assert 25 < download._pause(busy(date), 1) <= 30
+    assert download._pause(busy("Wed, 21 Oct 2015 07:28:00 GMT"), 1) == 0.0  # gone by
+    for odd in ("\u00b2", "soon", "-5", "1.5", "Wed, 32 Oct 2015 07:28:00 GMT"):
+        assert download._pause(busy(odd), 2) == 4.0  # neither seconds nor a date

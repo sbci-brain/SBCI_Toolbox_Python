@@ -17,7 +17,9 @@ one stream instead, its files split off as they pass; if that stream breaks, the
 had not yet given come by range. Nothing is written through a symbolic link in the download
 folder: a link where a part, its lock or ``DATA_USE.txt`` would be written is refused, one
 named ``manifest.csv`` is left as it is, and one where a file goes is kept if it points at
-that file, verified, and is otherwise replaced by the file, its target left alone.
+that file, verified, and is otherwise replaced by the file, its target left alone. A server
+that answers it is busy (429, 500, 502, 503 or 504) is asked again after a pause, its
+Retry-After honoured up to a minute, five times in all.
 
 The files are redistributed under the WU-Minn HCP Consortium Open Access Data Use Terms.
 Downloading needs those terms accepted once on the machine -- ``sbci download`` asks, or
@@ -326,6 +328,12 @@ _NO_LOCKS = frozenset(
 _UNLOCKED: set = set()
 #: Tries at the lock while other downloads let go of the sidecar and remove it under it.
 LOCK_TRIES = 10
+#: Answers that say a server is busy, or down for a moment: the request is made again,
+#: after a pause, up to :data:`BUSY_TRIES` times in all.
+BUSY = frozenset({429, 500, 502, 503, 504})
+BUSY_TRIES = 5
+#: The longest pause between those tries, in seconds; a longer Retry-After is cut to it.
+LONGEST_PAUSE = 60
 
 
 def _no_link(path: Path) -> None:
@@ -473,6 +481,65 @@ def _owned(partial: Path, name: str):
                 handle.close()  # releases the lock
 
 
+def _pause(error, attempt: int) -> float:
+    """Seconds before asking a busy server again: its Retry-After, else 2, 4, 8, 16 seconds.
+
+    Retry-After is a number of seconds or an HTTP date (RFC 9110, 10.2.3), which is UTC;
+    anything else in it is set aside. The pause is at most :data:`LONGEST_PAUSE`.
+    """
+    from email.utils import parsedate_to_datetime
+
+    given = str((error.headers.get("Retry-After") if error.headers else None) or "").strip()
+    wait = None
+    if re.fullmatch(r"[0-9]+", given):
+        wait = float(given)
+    elif given:
+        try:
+            when = parsedate_to_datetime(given)
+        except (TypeError, ValueError, IndexError, OverflowError):
+            when = None
+        if when is not None:
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=timezone.utc)
+            wait = (when - datetime.now(timezone.utc)).total_seconds()
+    if wait is None:
+        wait = 2.0**attempt
+    return min(max(wait, 0.0), LONGEST_PAUSE)
+
+
+def _urlopen(request, timeout: float):
+    """``urlopen``, asked again after a pause while the server answers that it is busy.
+
+    429, 500, 502, 503 and 504 are asked again, up to :data:`BUSY_TRIES` times in all,
+    after :func:`_pause`. A request that sends data, as a guestbook's answer does, only on
+    429 and 503, which say it was not taken in: Dataverse records a guestbook answer when
+    it is posted, and one asked again after a 500, 502 or 504 could be recorded twice. Any
+    other answer, and the last busy one, is raised as it came.
+    """
+    from urllib.error import HTTPError
+    from urllib.request import urlopen
+
+    for attempt in range(1, BUSY_TRIES + 1):
+        try:
+            return urlopen(request, timeout=timeout)
+        except HTTPError as error:
+            busy = error.code in BUSY and (request.data is None or error.code in (429, 503))
+            if not busy or attempt == BUSY_TRIES:
+                raise
+            wait = _pause(error, attempt)
+            error.close()
+            time.sleep(wait)
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
+def _busy(where: str, code: int, name: str) -> OSError:
+    """The error of a server still busy after :data:`BUSY_TRIES` tries."""
+    return OSError(
+        f"{where} answered {code} for {name} {BUSY_TRIES} times, so it is busy or down for "
+        "now; run the download again later, and it takes up where it stopped"
+    )
+
+
 def _transfer(opener, destination: Path, size: int, name: str, where: str) -> None:
     """Bytes 0 to ``size - 1`` of a file into ``destination``, taken up where a try stopped.
 
@@ -523,15 +590,17 @@ def _transfer(opener, destination: Path, size: int, name: str, where: str) -> No
 def _ranged(url: str, first: int, last: int, name: str):
     """Bytes ``first`` to ``last`` of the file at ``url``, checked to be those, or refused."""
     from urllib.error import HTTPError
-    from urllib.request import Request, urlopen
+    from urllib.request import Request
 
     from . import __version__
 
     host = url.split("/")[2]
     headers = {"User-Agent": f"sbci/{__version__}", "Range": f"bytes={first}-{last}"}
     try:
-        response = urlopen(Request(url, headers=headers), timeout=60)
+        response = _urlopen(Request(url, headers=headers), timeout=60)
     except HTTPError as error:
+        if error.code in BUSY:
+            raise _busy(host, error.code, name) from None
         raise OSError(f"{host} answered {error.code} for {name}") from None
     if response.status == 206:
         found = re.match(r"bytes (\d+)-(\d+)/", response.headers.get("Content-Range", ""))
@@ -563,7 +632,7 @@ class _Dataverse:
         self.question = release.get("guestbook_question") or GUESTBOOK_QUESTION
 
     def _get(self, url, start=None, end=None, data=None, json_body=False):
-        from urllib.request import Request, urlopen
+        from urllib.request import Request
 
         from . import __version__
 
@@ -572,7 +641,7 @@ class _Dataverse:
             headers["Range"] = f"bytes={start}-{end}"
         if json_body:
             headers["Content-Type"] = "application/json"
-        return urlopen(Request(url, data=data, headers=headers), timeout=120)
+        return _urlopen(Request(url, data=data, headers=headers), timeout=120)
 
     def _call(self, url: str, body: dict | None = None) -> dict:
         """The ``data`` of the API's JSON answer to a GET, or to a POST of ``body``."""
@@ -644,6 +713,8 @@ class _Dataverse:
                 break
             except HTTPError as error:
                 text = error.read().decode("utf-8", "replace")[:300]
+                if error.code in BUSY:
+                    raise _busy(self.server, error.code, archive) from None
                 if url != plain:
                     del self.signed[file_id]
                     if signed_now:
