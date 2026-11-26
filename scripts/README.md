@@ -21,7 +21,38 @@ batch job, not on a login node.
 | `make_figures.py` | draws synthetic counterparts of the documentation figures from `sbci.example()` and `example_cohort()` into a directory you name, refusing `docs/figures`: a smoke test of the figure code on a machine without the data, and the module `hcp_figures.py` imports its colours, rendering and data-free figures from; `--skip-cohort` leaves out the two slow stages, the ten-subject cohort and the alignment recovery; no document uses its output |
 | `verify_all.sh` | runs every verification tier available in the environment and summarises (VERIFICATION.md) |
 | `show_build.sh` | walks the whole build, printing what each stage produces |
+| `make_cohort_tables.py` | the four tables the cohort notebooks and scripts read beside the connectomes, from the HCP's own exports, into the folder `--root` names (*The cohort's four tables*, below); counts only, never an id or a value |
 | `reliability_data.py` | the structural half of `notebooks/reliability.ipynb`: splits thirty subjects' streamlines in two, re-smooths each half at three bandwidths, and aligns each subject's second half onto its first and the next subject's first half onto it (an array job, one subject a task), then fits a rank-20 basis to thirty other subjects of the sample and scores both halves of each split subject on it (a batch job); `components --own-basis` fits the basis to the thirty split subjects' whole connectomes instead, for the comparison the notebook prints beside the first |
 | `cohort_data.py` | the data behind `notebooks/03_cohort.ipynb`: the SC file of each of the 946 young adults read once (a batch job), recording the connectivity strength of every vertex, the Desikan-Killiany matrix of connection mass and the streamline count; its output is named by subject, so it stays with the data, and it reads no restricted table |
 | `prediction_data.py` | the data behind `notebooks/prediction.ipynb`: three hundred young adults with a fluid-intelligence score, drawn family by family and dealt to five folds so that no family is split; for each fold a rank-15 reduction fitted to the other four, every subject scored on it (an array job, one fold a task); each subject's Schaefer-200 SC, with each region's mass with itself, and the same blocks summed with every vertex pair counted alike -- as the functional PCA's fit counts them -- beside each region's number of cortical vertices; every pair of subjects' connectomes multiplied entry by entry and summed (`gram`), the inner products a PCA of the connectomes themselves needs; and the head size and streamline count the baselines use. The family table is restricted HCP data, read from outside the repository, and the script prints counts only |
 | `r8_benchmark.py` | the prediction benchmark with other features, through `notebooks/prediction.ipynb`'s own sample, folds and procedure: Desikan-Killiany and HCP-MMP matrices, and Desikan-Killiany counted from the streamline endpoints without smoothing (`data`, then `predict`, a batch job); the run docs/RESULTS.md and notebook 03 quote; prints counts and scores only |
+
+## The cohort's four tables
+
+The cohort notebooks (`03_cohort.ipynb`, `prediction.ipynb`, `reliability.ipynb`) and
+the scripts that feed them read four tables beside the connectomes, in the folder they
+call `ROOT`. `make_cohort_tables.py` builds them there from the HCP's own exports,
+one argument a table, for the subjects with an SC file in `ROOT/full/data` (or, with
+`--release`, the 946 of the package's index):
+
+```bash
+python scripts/make_cohort_tables.py --root ROOT \
+    --unrestricted unrestricted_<date>.csv \
+    --aseg 'HCP/{id}/T1w/{id}/stats/aseg.stats' \
+    --motion 'HCP/{id}/MNINonLinear/Results/rfMRI_{run}/Movement_RelativeRMS_mean.txt' \
+    --restricted RESTRICTED_<date>.csv
+```
+
+| Table | Source |
+| --- | --- |
+| `open_access_traits.csv` | the open-access table's `Subject`, `Gender` (as `sex`), `Age` (as `age_bin`, the HCP's band) and `PMAT24_A_CR` (as `fluid_intelligence_pmat24`, empty where missing) |
+| `head_size.csv` | `EstimatedTotalIntraCranialVol` of each subject's FreeSurfer `aseg.stats`, in litres (`intracranial volume`) |
+| `fc/covariates.csv` | the mean of `Movement_RelativeRMS_mean.txt` over the four resting-state runs, REST1_LR, REST1_RL, REST2_LR and REST2_RL (`head motion`); a subject missing a run has no row |
+| `restricted/families.csv` | the restricted table's `Subject` and `Family_ID` (as `group`) |
+
+`{id}` is the bare HCP id and `{run}` the run. The restricted table is under the
+HCP's restricted data use terms: the script refuses to write it inside this
+repository, and it prints counts, never an id or a value. The lab's own tables were
+made before this script, so a run of it makes tables of the same kind, to be compared
+with the counts the notebooks print (943 subjects with a score, 422 families, 913 with
+head motion), not copies of the lab's files.

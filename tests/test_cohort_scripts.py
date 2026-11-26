@@ -1,8 +1,9 @@
 """The scripts beside the notebooks, on made-up subjects and tables.
 
 ``scripts/check_hcp_ya.py`` gives each subject its own sex; ``scripts/prediction_data.py``
-draws its sample only from subjects with an SC file. Every id here is made up; no HCP data
-is read.
+draws its sample only from subjects with an SC file; ``scripts/make_cohort_tables.py``
+builds the cohort's four tables from HCP-like exports, printing counts only. Every id here
+is made up; no HCP data is read.
 """
 
 import csv
@@ -10,9 +11,64 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
+import make_cohort_tables as tables  # noqa: E402
+
+SUBJECTS = [f"S{k:02d}" for k in range(1, 13)]  # made-up ids, never an HCP one
+RUNS = ("REST1_LR", "REST1_RL", "REST2_LR", "REST2_RL")
+
+
+def rows(path):
+    with open(path, newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+@pytest.fixture
+def root(tmp_path):
+    """A root whose full/data holds SC files of S01 to S10 (S11 and S12 have none)."""
+    folder = tmp_path / "root"
+    (folder / "full" / "data").mkdir(parents=True)
+    for subject in SUBJECTS[:10]:
+        (folder / "full" / "data" / f"sub-{subject}_sc.h5").write_bytes(b"")
+    return folder
+
+
+@pytest.fixture
+def exports(tmp_path):
+    """HCP-like exports with the HCP's column names, for S01 to S12 and more."""
+    hcp = tmp_path / "hcp"
+    hcp.mkdir()
+    with open(hcp / "unrestricted.csv", "w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["Subject", "Release", "Gender", "Age", "PMAT24_A_CR", "PMAT24_A_SI"])
+        for k, subject in enumerate(SUBJECTS):
+            score = "" if k == 3 else str(10 + k)  # S04 has no score
+            writer.writerow([subject, "S1200", "FM"[k % 2], "26-30", score, "0"])
+    with open(hcp / "restricted.csv", "w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["Subject", "Age_in_Yrs", "Family_ID", "Mother_ID"])
+        for k, subject in enumerate(SUBJECTS):
+            writer.writerow([subject, "27", f"fam{k // 2}", f"m{k // 2}"])  # pairs of siblings
+    for k, subject in enumerate(SUBJECTS):
+        stats = hcp / subject / "T1w" / subject / "stats"
+        stats.mkdir(parents=True)
+        if k != 1:  # S02 has no aseg.stats
+            (stats / "aseg.stats").write_text(
+                "# Title Segmentation Statistics\n"
+                "# Measure BrainSeg, BrainSegVol, Brain Segmentation Volume, 1200000.0, mm^3\n"
+                "# Measure EstimatedTotalIntraCranialVol, eTIV, Estimated Total Intracranial "
+                f"Volume, {1_500_000.0 + 1000 * k:.6f}, mm^3\n"
+            )
+        for j, run in enumerate(RUNS):
+            if k == 2 and run == "REST2_RL":  # S03 misses a run
+                continue
+            results = hcp / subject / "MNINonLinear" / "Results" / f"rfMRI_{run}"
+            results.mkdir(parents=True)
+            (results / "Movement_RelativeRMS_mean.txt").write_text(f"{0.05 + 0.01 * j + k / 100}\n")
+    return hcp
 
 
 def test_check_hcp_ya_takes_each_subjects_sex_by_id_not_by_row(tmp_path):
@@ -111,3 +167,63 @@ def test_subjects_without_an_sc_file_leave_the_draw_as_it_was(tmp_path, monkeypa
         )
     module.sample()
     assert (wider / "prediction" / "sample.csv").read_text() == lab
+
+
+def test_the_four_tables_from_the_hcps_exports(root, exports, capsys):
+    pattern = str(exports / "{id}" / "T1w" / "{id}" / "stats" / "aseg.stats")
+    motion = str(exports / "{id}" / "MNINonLinear" / "Results" / "rfMRI_{run}")
+    tables.main(
+        [
+            "--root", str(root),
+            "--unrestricted", str(exports / "unrestricted.csv"),
+            "--restricted", str(exports / "restricted.csv"),
+            "--aseg", pattern,
+            "--motion", motion + "/Movement_RelativeRMS_mean.txt",
+        ]
+    )  # fmt: skip
+    traits = rows(root / "open_access_traits.csv")
+    assert list(traits[0]) == ["subject", "sex", "age_bin", "fluid_intelligence_pmat24"]
+    assert [r["subject"] for r in traits] == [f"sub-{s}" for s in SUBJECTS[:10]]  # full/data's
+    assert traits[0] == {"subject": "sub-S01", "sex": "F", "age_bin": "26-30",
+                         "fluid_intelligence_pmat24": "10"}  # fmt: skip
+    assert traits[3]["fluid_intelligence_pmat24"] == ""  # no score: an empty cell
+    heads = rows(root / "head_size.csv")
+    assert list(heads[0]) == ["subject", "intracranial volume"]
+    assert len(heads) == 9 and "sub-S02" not in {r["subject"] for r in heads}
+    assert float(heads[0]["intracranial volume"]) == pytest.approx(1.5)  # mm^3 to litres
+    moved = rows(root / "fc" / "covariates.csv")
+    assert list(moved[0]) == ["subject", "head motion"]
+    assert len(moved) == 9 and "sub-S03" not in {r["subject"] for r in moved}
+    assert float(moved[0]["head motion"]) == pytest.approx(0.065)  # the four runs' mean
+    families = rows(root / "restricted" / "families.csv")
+    assert list(families[0]) == ["subject", "group"] and len(families) == 10
+    printed = capsys.readouterr().out
+    for value in [*SUBJECTS, "fam0", "1.5", "0.065"]:
+        assert value not in printed  # counts only: no id, no family, no value
+    assert "10 subjects in 5 families" in printed
+
+
+def test_release_takes_the_packages_index(root, exports, monkeypatch):
+    import sbci.download
+
+    index = {"subjects": [{"subject": f"sub-{s}"} for s in SUBJECTS]}
+    monkeypatch.setattr(sbci.download, "load_manifest", lambda cohort: index)
+    tables.main(
+        ["--root", str(root), "--release", "--unrestricted", str(exports / "unrestricted.csv")]
+    )
+    assert len(rows(root / "open_access_traits.csv")) == 12
+
+
+def test_restricted_data_is_never_written_into_the_repository(exports, monkeypatch):
+    inside = Path(tables.__file__).resolve().parents[1] / "a-data-root-inside-the-checkout"
+    monkeypatch.setattr(tables, "kept_subjects", lambda root, release: ["sub-S01"])
+    with pytest.raises(SystemExit, match="restricted HCP data must stay out"):
+        tables.main(["--root", str(inside), "--restricted", str(exports / "restricted.csv")])
+    assert not inside.exists()
+
+
+def test_a_table_without_the_hcps_columns_is_refused(root, tmp_path):
+    other = tmp_path / "other.csv"
+    other.write_text("Subject,Sex\nS01,F\n")
+    with pytest.raises(SystemExit, match="no column Gender, Age, PMAT24_A_CR"):
+        tables.main(["--root", str(root), "--unrestricted", str(other)])
