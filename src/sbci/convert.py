@@ -476,10 +476,11 @@ def clean(matrix: np.ndarray, modality: str, area: np.ndarray, mask: np.ndarray)
 
     Mass on an SC's diagonal is refused:
 
-    >>> clean(np.triu(np.full((4, 4), 2.0)), "sc", np.ones(4), np.ones(4, bool))
-    Traceback (most recent call last):
-    ...
-    sbci.convert.ConversionError: the diagonal holds 0.25 of the area-weighted mass, ...
+    >>> try:
+    ...     clean(np.triu(np.full((4, 4), 2.0)), "sc", np.ones(4), np.ones(4, bool))
+    ... except ConversionError as refused:
+    ...     print(refused)
+    the diagonal holds 0.25 of the area-weighted mass, ...
     """
     if modality not in spec.MODALITIES:
         raise ValueError(f"modality must be one of {spec.MODALITIES}, got {modality!r}")
