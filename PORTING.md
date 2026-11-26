@@ -5888,6 +5888,21 @@ it is applied here on its own; this item records them as they land.
   what the notebook saved for that cell; it fails on the earlier code. The notebook is valid
   against nbformat 5.9.2.
 
+### The legacy SC's bandwidth (A6-05), 26 November 2026
+
+- **The problem.** `tools/import_legacy.py` recorded a bandwidth of 0.005 whatever the file
+  said: a `smoothed_sc_avg_0.01_ico4.mat` was written as smoothed at 0.005, and so re-smoothed
+  or compared at the wrong one.
+- **The fix.** The bandwidth is read from the SC file's name,
+  `smoothed_sc_avg_<bandwidth>_<grid>.mat` (`sbci.convert.parse_sc_name`, which `sbci convert`
+  uses); `--bandwidth` is needed only for a file named otherwise, and is refused (exit 2) when
+  it disagrees with the name or is not a positive number. The review's proposal also moved the
+  tool onto `sbci convert`'s conversion (A6-13), a low item not applied here.
+- **Checked.** The review's check went from 0.005 recorded for a file named `_0.01_`, and a
+  disagreeing `--bandwidth` taken, to 0.01 recorded and the disagreement refused with nothing
+  written. The new test in `tests/test_convert.py` fails on the earlier tool. Tier 4's import of
+  the toolkit's `smoothed_sc_avg_0.005_ico4.mat` names 0.005, as before.
+
 ## Status
 
 All seven ports are done and verified, and the reviews of 5 to 7 October

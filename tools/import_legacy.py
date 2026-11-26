@@ -5,10 +5,12 @@ r"""Convert legacy SBCI pipeline output into the package's HDF5 format.
         --mapping <...>/fsaverage_label/mapping_avg_ico4.npz \\
         --subject 100307 --out derivatives/ \\
         [--fc <...>/fc_avg_ico4.mat] [--endpoints <...>/mesh_intersections_ico4.mat] \\
-        [--kernel shk] [--bandwidth 0.005] [--streamline-count N]
+        [--kernel shk] [--bandwidth B] [--streamline-count N]
 
 The SBCI pipeline writes this layout, so anyone with its output can try the
-package without rerunning anything. The released young adults were not
+package without rerunning anything. The SC's bandwidth is read from its file's name,
+``smoothed_sc_avg_<bandwidth>_<grid>.mat``; ``--bandwidth`` is needed only for a file
+named otherwise, and is refused when it disagrees with the name. The released young adults were not
 converted this way: they were rebuilt from the pipeline's streamline endpoints
 by ``tools/build_hcp_cohort.py`` (PORTING.md item 6).
 
@@ -37,6 +39,7 @@ legacy SC was smoothed from (:meth:`sbci.smoothing.Endpoints.from_matlab`).
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import sys
 
@@ -83,6 +86,27 @@ def read_legacy(path: str, variable: str) -> np.ndarray:
     return to_condensed(matrix)
 
 
+def bandwidth_of(path: str, given: float | None) -> float:
+    """The SC's bandwidth: from its name, which ``given`` has to agree with when both say one."""
+    from sbci.convert import parse_sc_name
+
+    if given is not None and not (math.isfinite(given) and given > 0):
+        raise ValueError(f"--bandwidth must be a positive number; got {given:g}")
+    parsed = parse_sc_name(os.path.basename(path))
+    named = parsed[0] if parsed else None
+    if named is not None and given is not None and not math.isclose(named, given):
+        raise ValueError(
+            f"--bandwidth {given:g} disagrees with {os.path.basename(path)}, whose name says "
+            f"{named:g}; the name is the pipeline's record of the bandwidth it smoothed with"
+        )
+    if named is None and given is None:
+        raise ValueError(
+            f"{os.path.basename(path)} does not name its bandwidth "
+            "(smoothed_sc_avg_<bandwidth>_<grid>.mat): pass --bandwidth"
+        )
+    return named if named is not None else given
+
+
 def main(argv: list[str] | None = None) -> int:
     """Convert one subject's legacy SC and/or FC."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -94,8 +118,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--bandwidth",
         type=float,
-        default=0.005,
-        help="smoothing bandwidth the legacy SC was built with",
+        default=None,
+        help="smoothing bandwidth the legacy SC was built with; read from its name, "
+        "smoothed_sc_avg_<bandwidth>_<grid>.mat, so needed only for a file named otherwise",
     )
     parser.add_argument(
         "--streamline-count",
@@ -120,6 +145,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("pass --sc, --fc, or both")
     if args.endpoints and not args.sc:
         parser.error("--endpoints go into the SC file: pass --sc as well")
+    try:
+        bandwidth = bandwidth_of(args.sc, args.bandwidth) if args.sc else None
+    except ValueError as error:
+        parser.error(str(error))
 
     from sbci.atlas import load_atlas
     from sbci.grid import to_dense
@@ -165,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
             extra = {
                 "normalization": "unit-mass",
                 "kernel": args.kernel,
-                "bandwidth": args.bandwidth,
+                "bandwidth": bandwidth,
                 "streamline_count": args.streamline_count
                 or (endpoints.n_streamlines if endpoints is not None else 0),
                 "streamline_weighting": "unrecorded",

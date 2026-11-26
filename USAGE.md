@@ -1795,10 +1795,15 @@ python tools/import_legacy.py \
 sbci validate derivatives/sub-100307_sc.h5
 ```
 
-Verified end to end on the SBCI_Toolkit example subject: both files pass every
-validator check, `to_atlas(Schaefer200)` returns a 200x200 matrix retaining
-99.98% of the connectome mass, and SC and FC correlate at r = 0.26 across the
-19,900 region pairs.
+The bandwidth is read from the SC file's name,
+`smoothed_sc_avg_<bandwidth>_<grid>.mat`; `--bandwidth` is needed only for a
+file named otherwise, and is refused when it disagrees with the name.
+
+Verified end to end on the SBCI_Toolkit example subject, in a run that
+predates the validator's stricter checks of PORTING.md item 42: both files
+passed every validator check, `to_atlas(Schaefer200)` returns a 200x200 matrix
+retaining 99.98% of the connectome mass, and SC and FC correlate at r = 0.26
+across the 19,900 region pairs.
 
 ## What raises, and what it tells you
 

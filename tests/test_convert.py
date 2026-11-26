@@ -669,3 +669,48 @@ def test_the_pipelines_lines_with_no_connectivity_still_write_the_page(run):
     verdict = json.loads((run / "logs" / "qc.json").read_text())
     assert verdict["status"] == "fail"
     assert "no file was given" in (run / "qc" / "index.html").read_text()
+
+
+# --- tools/import_legacy.py -------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def legacy(built) -> tuple:
+    """The tool, imported from tools/, with the made-up run's connectome folder and mapping."""
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import import_legacy
+    finally:
+        sys.path.remove(str(ROOT / "tools"))
+    folder = connectome_folder(built)
+    return import_legacy, folder, built / "sbci_output/files/grid/mapping_avg_ico4.npz"
+
+
+def test_import_legacy_takes_the_bandwidth_from_the_name(legacy, tmp_path, capsys):
+    """The bandwidth was recorded as 0.005 whatever the file said (A6-05)."""
+    tool, folder, mapping = legacy
+    out = tmp_path / "out"
+    written = out / "sub-synth02_sc.h5"
+    common = ["--mapping", str(mapping), "--subject", "synth02", "--out", str(out)]
+    assert tool.main(["--sc", str(folder / "smoothed_sc_avg_0.005_ico4.mat"), *common]) == 0
+    assert sbci.load(written).metadata["bandwidth"] == 0.005
+    renamed = tmp_path / "smoothed_sc_avg_0.01_ico4.mat"
+    renamed.symlink_to(folder / "smoothed_sc_avg_0.005_ico4.mat")
+    assert tool.main(["--sc", str(renamed), *common]) == 0
+    assert sbci.load(written).metadata["bandwidth"] == 0.01
+    assert all(check.passed for check in validate_file(written))
+    assert tool.main(["--sc", str(renamed), "--bandwidth", "0.01", *common]) == 0
+    with pytest.raises(SystemExit) as refused:
+        tool.main(["--sc", str(renamed), "--bandwidth", "0.005", *common])
+    assert refused.value.code == 2 and "disagrees" in capsys.readouterr().err
+    unnamed = tmp_path / "legacy_sc.mat"
+    unnamed.symlink_to(folder / "smoothed_sc_avg_0.005_ico4.mat")
+    with pytest.raises(SystemExit) as refused:
+        tool.main(["--sc", str(unnamed), *common])
+    assert refused.value.code == 2 and "pass --bandwidth" in capsys.readouterr().err
+    for bad in ("0", "-0.01", "nan"):
+        with pytest.raises(SystemExit) as refused:
+            tool.main(["--sc", str(unnamed), "--bandwidth", bad, *common])
+        assert refused.value.code == 2 and "positive" in capsys.readouterr().err
+    assert tool.main(["--sc", str(unnamed), "--bandwidth", "0.02", *common]) == 0
+    assert sbci.load(written).metadata["bandwidth"] == 0.02
