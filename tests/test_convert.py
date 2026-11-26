@@ -1,4 +1,4 @@
-"""``sbci convert``: the pipeline's output into the package's files.
+"""``sbci convert`` and ``tools/import_legacy.py``: the pipeline's output into the package's files.
 
 The inputs are made up, on the real grid, and laid out as SBCI_Pipeline_Py3 lays out a
 run: ``<run>/sbci_output/files/work/<subject>/dwi_pipeline/sbci_connectome`` with the SC
@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -714,3 +715,77 @@ def test_import_legacy_takes_the_bandwidth_from_the_name(legacy, tmp_path, capsy
         assert refused.value.code == 2 and "positive" in capsys.readouterr().err
     assert tool.main(["--sc", str(unnamed), "--bandwidth", "0.02", *common]) == 0
     assert sbci.load(written).metadata["bandwidth"] == 0.02
+
+
+def test_import_legacy_runs_as_the_documents_show(legacy, tmp_path):
+    """sub-<id> became sub-sub-<id>; the diagonal went unsaid; the wall's was a bare sum (A6-13)."""
+    _, folder, mapping = legacy
+    sc = folder / "smoothed_sc_avg_0.005_ico4.mat"
+    fc = folder / "fc_avg_ico4.mat"
+    done = subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "tools" / "import_legacy.py"),
+            "--sc",
+            str(sc),
+            "--fc",
+            str(fc),
+            "--mapping",
+            str(mapping),
+            "--subject",
+            SUBJECT,
+            "--out",
+            str(tmp_path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    assert done.returncode == 0, done.stderr
+    assert sorted(p.name for p in tmp_path.glob("*.h5")) == [f"{SUBJECT}_fc.h5", f"{SUBJECT}_sc.h5"]
+    for modality, path in (("sc", sc), ("fc", fc)):
+        written = tmp_path / f"{SUBJECT}_{modality}.h5"
+        assert all(check.passed for check in validate_file(written))
+        np.testing.assert_allclose(
+            sbci.load(written).dense(np.float64), expected(path, modality, modality), rtol=2e-7
+        )
+    _, area, mask = _grid()
+    matrix = scipy.io.loadmat(sc)["sc"]
+    full = np.triu(matrix, 1) + np.triu(matrix, 1).T
+    kept = full.copy()
+    kept[~mask, :] = 0.0
+    kept[:, ~mask] = 0.0
+    share = 1 - (area @ kept @ area) / (area @ full @ area)  # weighted, not a bare sum
+    printed = re.findall(r"medial wall removed: (\S+) of the area-weighted mass", done.stdout)
+    assert float(printed[0]) == pytest.approx(share, rel=5e-3)  # the SC's, printed first
+    assert "diagonal removed: 0 of the area-weighted mass" in done.stdout  # c3_main writes none
+
+
+def test_import_legacy_records_the_versions_given(legacy, tmp_path):
+    """The pipeline's and the container's versions were fixed strings (A6-13)."""
+    tool, folder, mapping = legacy
+    common = ["--mapping", str(mapping), "--subject", "sub-synth02", "--out", str(tmp_path)]
+    assert tool.main(["--fc", str(folder / "fc_avg_ico4.mat"), *common]) == 0
+    fields = sbci.load(tmp_path / "sub-synth02_fc.h5").metadata.fields
+    assert fields["pipeline_version"] == "legacy-SBCI_Pipeline"  # the defaults, as before
+    assert fields["container_version"] == "none (imported from legacy output)"
+    assert fields["conversion"]["diagonal_share"] > 0  # FC's ones, dropped and recorded
+    versions = ["--pipeline-version", "pipeline 1.2", "--container-version", "image@sha256:abc"]
+    assert tool.main(["--fc", str(folder / "fc_avg_ico4.mat"), *versions, *common]) == 0
+    fields = sbci.load(tmp_path / "sub-synth02_fc.h5").metadata.fields
+    assert [fields["pipeline_version"], fields["container_version"]] == versions[1::2]
+
+
+def test_import_legacy_refuses_an_sc_with_mass_on_its_diagonal(legacy, tmp_path, capsys):
+    """The diagonal was dropped without a word, whatever it held (A6-13)."""
+    tool, _, mapping = legacy
+    sphere, _, mask = _grid()
+    path = tmp_path / "smoothed_sc_avg_0.005_ico4.mat"
+    scipy.io.savemat(
+        path, {"sc": structural_mat(np.random.default_rng(4), sphere, mask, diagonal=0.5)}
+    )
+    status = tool.main(
+        ["--sc", str(path), "--mapping", str(mapping), "--subject", "x", "--out", str(tmp_path)]
+    )
+    assert status == 1 and "the diagonal holds" in capsys.readouterr().err
+    assert not (tmp_path / "sub-x_sc.h5").exists()

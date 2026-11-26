@@ -1820,10 +1820,15 @@ sbci validate derivatives/sub-100307_sc.h5
 
 The bandwidth is read from the SC file's name,
 `smoothed_sc_avg_<bandwidth>_<grid>.mat`; `--bandwidth` is needed only for a
-file named otherwise, and is refused when it disagrees with the name. The SC
-it writes records its streamline weighting as `"unrecorded"`, so re-smoothing
-it asks you to say first that its streamlines count one each, as the legacy
-pipeline's `c3_main` counted them:
+file named otherwise, and is refused when it disagrees with the name. The
+conversion is `sbci convert`'s: the diagonal and the medial wall are dropped
+and their shares of the area-weighted mass printed, an SC with mass on its
+diagonal refused, and each file checked by `sbci validate` before it takes
+its name. `--subject` takes `100307` or `sub-100307`, and
+`--pipeline-version` and `--container-version` record where the output came
+from. The SC it writes records its streamline weighting as `"unrecorded"`, so
+re-smoothing it asks you to say first that its streamlines count one each, as
+the legacy pipeline's `c3_main` counted them:
 `sc.metadata.fields["streamline_weighting"] = "none"`.
 
 Verified end to end on the SBCI_Toolkit example subject, in a run that
