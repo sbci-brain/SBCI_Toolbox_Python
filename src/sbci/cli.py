@@ -432,15 +432,10 @@ def _list_subjects(manifest: dict, modalities: tuple) -> int:
 
 def _ask_terms(cohort: str) -> bool:
     """Show the cohort's terms and record them accepted on "I agree"; asked once a machine."""
-    from .download import TERMS_NOTICE, accept_terms
+    from .download import TERMS_NOTICE, accept_terms, terms_refusal
 
     if not sys.stdin.isatty():
-        print(
-            "error: these files come under the WU-Minn HCP Consortium Open Access Data Use "
-            "Terms, which must be accepted once on this machine: run this command in a "
-            "terminal and type I agree when asked, or, having read them, add --accept-terms",
-            file=sys.stderr,
-        )
+        print(f"error: {terms_refusal(cohort)}", file=sys.stderr)
         return False
     print(TERMS_NOTICE)
     try:

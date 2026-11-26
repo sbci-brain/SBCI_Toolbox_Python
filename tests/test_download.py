@@ -1420,3 +1420,28 @@ def test_a_wanted_member_that_is_no_file_comes_by_range(tmp_path, repository, mo
     first = manifest["subjects"][0]["files"]["sc"]["offset"]
     asked = [w for p, w in Repository.requests if p == f"/store/{Repository.ids[name]}"]
     assert asked == [None, f"bytes={first}-{first + len(FILES[('sub-A', 'sc')]) - 1}"]
+
+
+def test_the_refusal_says_where_to_read_the_terms_and_where_they_are_kept(
+    tmp_path, monkeypatch, config, capsys
+):
+    """The command's refusal said "having read them", not where, nor where they are kept (B1-02)."""
+    manifest, blobs = release(FILES)
+    use(monkeypatch, manifest, accepted=False)
+    fetcher, calls = local_fetcher(blobs)
+
+    class Pipe:
+        def isatty(self):
+            return False
+
+    monkeypatch.setattr("sys.stdin", Pipe())
+    assert main(["download", "hcp-ya", "--out", str(tmp_path / "out")]) == 1
+    said = " ".join(capsys.readouterr().err.split())
+    with pytest.raises(download.TermsNotAccepted) as raised:
+        download.fetch_cohort(tmp_path / "out", fetcher=fetcher, **QUIET)
+    for refusal in (said, " ".join(str(raised.value).split())):
+        assert f"({download.TERMS_URL})" in refusal  # where to read them
+        assert f"recorded in {config / download.TERMS_RECORD}" in refusal  # where they go
+        assert "run `sbci download hcp-ya` in a terminal" in refusal  # the whole command
+    assert not calls and not (tmp_path / "out").exists()
+    assert not (config / download.TERMS_RECORD).exists()

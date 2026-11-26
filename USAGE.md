@@ -1887,8 +1887,8 @@ The common cases:
 | `sbci.load(path)` with metadata outside the format's values | `MetadataError` naming the key | an unknown kernel, a bandwidth that is not positive, a key of the other modality, a version that is not MAJOR.MINOR.PATCH |
 | `find_basis()` finding damaged toolkit files | `MissingDataError` naming them and `sbci basis --force` | their SHA-256 is not the pinned one |
 | `sbci download nonesuch` | exit status 1: `error: cohort must be one of ('hcp-ya',), got 'nonesuch'` | only the young adult cohort is released |
-| `sbci download hcp-ya` in a script, the terms not yet accepted on the machine | exit status 1: `error: these files come under the WU-Minn HCP Consortium Open Access Data Use Terms, which must be accepted once on this machine: ...` | the data come under the HCP's terms; run it once in a terminal, or add `--accept-terms` having read them |
-| `fetch_cohort(...)`, the terms not yet accepted | `sbci.download.TermsNotAccepted`, a `RuntimeError`, naming the terms and `accept_terms=True` | as above |
+| `sbci download hcp-ya` in a script, the terms not yet accepted on the machine | exit status 1: `error: the hcp-ya files come under the WU-Minn HCP Consortium Open Access Data Use Terms (<URL>), which must be accepted once on this machine before downloading: ...; the acceptance is recorded in <path>` | the data come under the HCP's terms; run it once in a terminal, or add `--accept-terms` having read them |
+| `fetch_cohort(...)`, the terms not yet accepted | `sbci.download.TermsNotAccepted`, a `RuntimeError`, with the same words, naming `accept_terms=True` | as above |
 | `sbci.load("x.dconn.nii")` | `InvalidFileError`: an exchange file, which the package writes but does not read | the resampling to fsLR-32k is many-to-one; load the `.h5` |
 | `sbci.load_atlas("Shaefer200")` | `sbci.atlas.UnknownAtlasError`, naming the three closest atlas names | atlas names are looked up, and a typo should not read as "no such atlas" |
 | `sc.coupling(fc, labels=...)` without `scope="region"` | `ValueError`: labels= goes with scope='region' | the other scopes have no regions |

@@ -143,6 +143,11 @@ def config_dir() -> Path:
     return Path(base) / "sbci"
 
 
+def terms_record_path() -> Path:
+    """Where this machine's acceptances of terms are kept: ``accepted_terms.json`` there."""
+    return config_dir() / TERMS_RECORD
+
+
 def _terms_digest(manifest: dict) -> str:
     """What an acceptance is of: these terms, as the index words them."""
     return hashlib.sha256(manifest.get("data_use", "").encode("utf-8")).hexdigest()
@@ -156,7 +161,7 @@ def _read_record() -> dict:
     as terms not accepted, and accepting them writes the record anew.
     """
     try:
-        record = json.loads((config_dir() / TERMS_RECORD).read_text(encoding="utf-8"))
+        record = json.loads(terms_record_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
     if not isinstance(record, dict):
@@ -187,11 +192,25 @@ def accept_terms(cohort: str = "hcp-ya") -> Path:
         "dataset": manifest.get("release", {}).get("dataset"),
         "accepted": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
-    folder = config_dir()
-    folder.mkdir(parents=True, exist_ok=True)
-    path = folder / TERMS_RECORD
+    path = terms_record_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
     return path
+
+
+def terms_refusal(cohort: str = "hcp-ya", flag: str = "--accept-terms") -> str:
+    """What a download is told while the terms are not accepted: where to read them, and more.
+
+    The terms' address, how they are accepted, and where the acceptance is recorded
+    (:func:`terms_record_path`). ``flag`` names the caller's switch.
+    """
+    url = load_manifest(cohort).get("release", {}).get("terms", TERMS_URL)
+    return (
+        f"the {cohort} files come under the WU-Minn HCP Consortium Open Access Data Use Terms "
+        f"({url}), which must be accepted once on this machine before downloading: run "
+        f"`sbci download {cohort}` in a terminal and type I agree when asked, or, having read "
+        f"them, pass {flag}; the acceptance is recorded in {terms_record_path()}"
+    )
 
 
 def _require_terms(manifest: dict, cohort: str, accept: bool) -> None:
@@ -200,13 +219,7 @@ def _require_terms(manifest: dict, cohort: str, accept: bool) -> None:
     if accept:
         accept_terms(cohort)
         return
-    raise TermsNotAccepted(
-        f"the {cohort} files come under the WU-Minn HCP Consortium Open Access Data Use Terms "
-        f"({manifest.get('release', {}).get('terms', TERMS_URL)}), which must be accepted "
-        "once on this machine before downloading: run `sbci download` in a terminal and "
-        "type I agree when asked, or, having read them, pass --accept-terms (accept_terms=True "
-        "in Python)"
-    )
+    raise TermsNotAccepted(terms_refusal(cohort, "--accept-terms (accept_terms=True in Python)"))
 
 
 # --- what is asked for -------------------------------------------------------------------
