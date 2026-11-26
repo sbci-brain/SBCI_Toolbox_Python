@@ -5989,8 +5989,11 @@ read all of it once more, an HCP id came out of this file, the binary's residual
 binary's, and the notebooks' choices flow through (item 41); and a review of 23 November
 2026 left a list of fixes, applied one at a time as they are decided, the pipeline's two
 commands first, then ConSEAL's rotation search, the install hints, the Riemannian and Matern
-kernels' basis, the family-clustered test, the format's version and validator, and
-the medial wall masked by default (item 42). What is left: a version of the
+kernels' basis, the family-clustered test, the format's version and validator, the
+medial wall masked by default, and the seven medium fixes left: the reliability of a feature
+only the sessions move, the guestbook's one question, filesystems without file locks,
+notebook 03 without the prediction notebook beside it, the legacy SC's bandwidth, weighted
+streamlines not re-smoothed as unweighted, and ConSEAL's halved steps (item 42). What is left: a version of the
 dataset whose README names
 the commit that holds the code now, and GitHub's removal of the commits before it (item 33,
 *The history*); the components' sex result, which sits at the edge of the threshold (item
