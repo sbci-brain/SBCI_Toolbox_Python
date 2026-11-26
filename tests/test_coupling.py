@@ -310,6 +310,24 @@ def test_local_rejects_mismatched_labels(symmetric):
         local_coupling(symmetric, symmetric, np.array([1, 2]))
 
 
+def test_label_zero_is_no_region():
+    """The reference pooled label 0 -- Gordon's 1,358 unlabelled cortical vertices -- as one region.
+
+    Its vertices are NaN; every other region is what it was, and giving label 0 a
+    label of its own computes what the reference computed for them.
+    """
+    n = 3 * MIN_AREA
+    rng = np.random.default_rng(5)
+    sc, fc = rng.random((n, n)), rng.standard_normal((n, n))
+    sc, fc = sc + sc.T, fc + fc.T
+    labels = np.repeat([0, 1, 2], MIN_AREA)
+    result = local_coupling(sc, fc, labels)
+    assert np.isnan(result[:MIN_AREA]).all() and np.isfinite(result[MIN_AREA:]).all()
+    as_reference = local_coupling(sc, fc, np.where(labels == 0, 3, labels))
+    np.testing.assert_array_equal(result[MIN_AREA:], as_reference[MIN_AREA:])
+    assert np.isfinite(as_reference[:MIN_AREA]).all()
+
+
 # --- shape and argument checks ---------------------------------------------
 
 
@@ -554,7 +572,7 @@ def _as_on_the_whole_matrices(form, sc, fc, labels=None, triangular=False, min_a
         result = np.full(sc_u.shape[0], np.nan)
         for region in np.unique(labels_u):
             member = labels_u == region
-            if member.sum() >= min_area:
+            if region != 0 and member.sum() >= min_area:
                 result[member] = _cosine_rows(
                     sc_u[np.ix_(member, member)], fc_u[np.ix_(member, member)]
                 )
@@ -580,7 +598,7 @@ def _reference(form, sc, fc, labels=None, triangular=False, min_area=MIN_AREA):
             out[vertex] = cosine(a, b)
         elif form == "discrete":
             out[vertex] = cosine(a - a.mean(), b - b.mean())
-        else:
+        elif labels[vertex] != 0:
             member = labels[index] == labels[vertex]
             if member.sum() >= min_area:
                 out[vertex] = cosine(a[member], b[member])

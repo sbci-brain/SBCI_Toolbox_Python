@@ -348,7 +348,8 @@ sc.plot(whole, mesh="fsaverage")
 ```
 
 `fc` is a functional connectome on the same grid. NaN marks the medial wall
-and any vertex whose profile is constant. Local coupling runs higher than
+and any vertex whose profile is constant, and in the region form the vertices
+of label 0, the cortex the atlas leaves out. Local coupling runs higher than
 global because neighbouring vertices inside a region share both structure and
 function. `scope="discrete"` applies the Pearson form to the matrices as they
 come, the grid's, as the MATLAB reference does; for the atlas-level summary,

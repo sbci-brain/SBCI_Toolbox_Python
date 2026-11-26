@@ -110,7 +110,7 @@ subject's SC and FC, compared to the port:
 | --- | --- | --- |
 | `calculate_sfc_gbl` | 10.4 float64-eps | 4758 / 4758, identical NaN pattern |
 | `calculate_sfc_dct` | 88.2 float64-eps | 4758 / 4758, identical NaN pattern |
-| `calculate_sfc_loc` | 3.6 float64-eps | 4746 / 4746, identical NaN pattern |
+| `calculate_sfc_loc` | 3.6 float64-eps | 4746 / 4746, identical NaN pattern (the run's labels, the toolkit's aparc, number every region from 1, so the package's rule that label 0 is no region does not enter; item 42) |
 
 Unlike the smoothing port this agrees to full float64, because the SFC code
 path carries no single-precision inputs.

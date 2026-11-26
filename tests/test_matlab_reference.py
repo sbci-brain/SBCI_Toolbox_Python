@@ -288,13 +288,34 @@ def test_discrete_sfc_matches_matlab(legacy_matrices, reference_sfc):
     assert relative < FLOAT64_TOLERANCE, f"discrete SFC differs by {relative:.3g} relative"
 
 
+def _as_matlab_local(sc, fc, labels):
+    """``calculate_sfc_loc`` as MATLAB computes it: every label is a region, ``0`` included.
+
+    The package gives label 0's vertices NaN, as no region; the reference compares
+    them as one more region. Under a label of its own the package computes exactly
+    what the reference does. The recorded run's labels, the toolkit's
+    ``aparc_avg_roi_ico4.mat``, number its regions 1 to 70 with no 0, so on it
+    this changes nothing; it keeps the comparison right for labels that hold a 0.
+    """
+    from sbci.coupling import local_coupling
+
+    labels = np.array(labels, dtype=np.float64).ravel()
+    labels[labels == 0] = np.nanmax(labels) + 1
+    return local_coupling(sc, fc, labels)
+
+
 def test_local_sfc_matches_matlab(legacy_matrices, reference_sfc):
     from sbci.coupling import local_coupling
 
     sc, fc = legacy_matrices
-    mine = local_coupling(sc, fc, reference_sfc["labels_used"])
-    relative = _compare_sfc(mine, reference_sfc["sfc_loc"])
+    labels = reference_sfc["labels_used"]
+    relative = _compare_sfc(_as_matlab_local(sc, fc, labels), reference_sfc["sfc_loc"])
     assert relative < FLOAT64_TOLERANCE, f"local SFC differs by {relative:.3g} relative"
+    # the package's own is the reference's wherever the label is not 0, and NaN where it is
+    ours, theirs = local_coupling(sc, fc, labels), reference_sfc["sfc_loc"]
+    region = np.asarray(labels).ravel() != 0
+    assert np.isnan(ours[~region]).all()
+    np.testing.assert_allclose(ours[region], theirs[region], rtol=0, atol=1e-12)
 
 
 # --- to_atlas and seed, against MATLAB rather than hand arithmetic ---------

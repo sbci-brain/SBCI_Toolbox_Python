@@ -37,6 +37,15 @@ does the same. A file's diagonal is zero, which adds nothing to a cosine, so on
 connectome files the global form's choice changes nothing. On matrices with a
 diagonal, such as ``to_atlas``'s, the global form keeps it.
 
+Where the reference is wrong, the port is corrected:
+
+* Label ``0`` of the local form is no region, as in every bundled atlas
+  (:mod:`sbci.atlas`): the medial wall, and the cortex a partial atlas leaves
+  out -- 1,358 of Gordon's cortical vertices, 4,272 of PALS-B12
+  OrbitoFrontal's. Its vertices are NaN. The reference takes every label for a
+  region, so given these labels it compared them as one region spanning both
+  hemispheres.
+
 The matrices are read a block of :data:`BLOCK` rows at a time and never copied
 whole. From a connectome, ``sc.coupling(fc)`` builds each block from the stored
 triangle and holds no ``5124 x 5124`` matrix at all: on :func:`sbci.example`'s
@@ -240,6 +249,8 @@ def _local(n: int, rows, labels: np.ndarray, min_area: int) -> np.ndarray:
     usable = _usable(n, rows)
     out = np.full(n, np.nan)  # a NaN label matches no region, and stays NaN
     for region in np.unique(labels[usable]):
+        if region == 0:
+            continue  # no region: the medial wall, or cortex the atlas leaves out
         member = usable & (labels == region)
         if int(member.sum()) < min_area:
             continue
@@ -303,10 +314,11 @@ def local_coupling(
 
     Port of ``calculate_sfc_loc.m``. For every region, the SC and FC submatrices
     over that region's vertices are compared row by row, so the result describes
-    how structure and function agree *inside* a region. Every distinct label is
-    a region, label ``0`` included, as in the reference: with a partial atlas
-    the unassigned cortex is compared as one region, and only the medial wall,
-    whose profiles are constant, comes out NaN.
+    how structure and function agree *inside* a region. Every distinct label but
+    ``0`` is a region. Label ``0`` is no region, as in every bundled atlas -- the
+    medial wall, and the cortex a partial atlas leaves out -- and its vertices
+    give NaN; the reference, which takes every label for a region, compared
+    them as one region spanning both hemispheres.
 
     Parameters
     ----------
