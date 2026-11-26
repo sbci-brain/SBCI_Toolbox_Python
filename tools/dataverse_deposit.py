@@ -1025,6 +1025,12 @@ class Dataverse:
         self.pause = pause
         self._opener = urllib.request.build_opener(_NoRedirect)
 
+    def _redact(self, text):
+        """``text`` with the token taken out, in any case: a server may echo the request."""
+        if not self.token:
+            return text
+        return re.sub(re.escape(self.token), "[token]", text, flags=re.IGNORECASE)
+
     def _url(self, path, **query):
         query = {"persistentId": self.dataset, **query}
         return f"{self.server}/api/datasets/:persistentId/{path}?{urllib.parse.urlencode(query)}"
@@ -1045,7 +1051,10 @@ class Dataverse:
         try:
             return json.loads(text or "{}")
         except ValueError:
-            raise Refused(f"{method} {url.split('?')[0]}: not JSON: {text[:200]!r}") from None
+            # an answer that is not JSON may echo the request, and the token with it: taken
+            # out before the answer is cut, so no part of it is left at the cut
+            quoted = repr(self._redact(text)[:200])
+            raise Refused(f"{method} {url.split('?')[0]}: not JSON: {quoted}") from None
 
     def _call(self, method, url, body=None, content_type=None, timeout=900, repeatable=True):
         """One request, retried while it may safely be repeated; ``Uncertain`` when it may not."""
@@ -1056,7 +1065,7 @@ class Dataverse:
                 return self._once(method, url, body, content_type, timeout)
             except urllib.error.HTTPError as error:
                 # a server that echoed the request would print the token: never let it through
-                detail = error.read().decode(errors="replace")[:500].replace(self.token, "[token]")
+                detail = self._redact(error.read().decode(errors="replace"))[:500]
                 if error.code == 429 and attempt < self.retries + 3:
                     wait = error.headers.get("Retry-After", "") if error.headers else ""
                     time.sleep(int(wait) if wait.isdigit() else 3 * self.pause)
@@ -1066,8 +1075,9 @@ class Dataverse:
                     raise Refused(f"{where}: {error.code} {detail}") from None
                 failure = f"{where}: {error.code} {detail}"
             except (urllib.error.URLError, http.client.HTTPException, OSError) as error:
-                # OSError: a reset, a timeout or an SSL failure, while sending or reading
-                failure = f"{where}: {type(error).__name__}: {error}"
+                # OSError: a reset, a timeout or an SSL failure, while sending or reading; a
+                # malformed answer (BadStatusLine) is quoted, and may echo the request
+                failure = self._redact(f"{where}: {type(error).__name__}: {error}")
             if not repeatable:
                 raise Uncertain(failure)
             if attempt >= self.retries:
@@ -1871,8 +1881,13 @@ def main(argv=None):
     try:
         steps = {"prepare": prepare, "upload": upload, "verify": verify, "index": index}
         steps[args.command](args)
-    except Refused as error:
-        raise SystemExit(str(error)) from None
+    except (Refused, Uncertain) as error:
+        # the calls redact the token already; this is the last place a message could carry it
+        token = os.environ.get(TOKEN, "").strip()
+        text = str(error)
+        if token:
+            text = re.sub(re.escape(token), "[token]", text, flags=re.IGNORECASE)
+        raise SystemExit(text) from None
 
 
 if __name__ == "__main__":

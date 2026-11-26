@@ -1400,3 +1400,87 @@ def test_prepare_compares_only_the_tutorials_files_with_the_shipped_index(monkey
     """The shipped index lists all 946; the files released before the deposit are the 11."""
     public = deposit.released_manifest()
     assert len(public) == 22 and "sub-100307_sc.h5" in public
+
+
+# --- the review of 23 November 2026 -------------------------------------------------------
+
+
+def test_the_token_is_taken_out_of_every_answer_quoted():
+    """A 200 that was not JSON was quoted as it came, echoing the request's token (A6-12)."""
+    import socket
+
+    class Echo(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            """Keep the test output quiet."""
+
+        def do_GET(self):
+            """Echo the request's headers in a page that is not JSON."""
+            echo = " ".join(f"{key}={value}" for key, value in self.headers.items())
+            body = f"<html>proxy debug: {echo.upper()} {echo}</html>".encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Echo)
+    threading.Thread(target=httpd.serve_forever, args=(0.05,), daemon=True).start()
+    server = f"http://127.0.0.1:{httpd.server_address[1]}"
+    dataverse = deposit.Dataverse(server, "doi:10.5072/FK2/TEST", TOKEN, retries=0, pause=0)
+    try:
+        with pytest.raises(deposit.Refused, match="not JSON") as raised:
+            dataverse._call("GET", f"{server}/api/datasets/:persistentId?persistentId=x")
+    finally:
+        httpd.shutdown()
+    assert TOKEN not in str(raised.value) and TOKEN.upper() not in str(raised.value)
+    assert "[token]" in str(raised.value)
+
+    # the token where the quote is cut, in a page that is not JSON and in an error's body
+    class Cut(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            """Keep the test output quiet."""
+
+        def do_GET(self):
+            """The request's key at the place the quote is cut: 200, or 500 in an error."""
+            status, cut = (500, 500) if "error" in self.path else (200, 200)
+            key = self.headers["X-Dataverse-key"]
+            body = ("x" * (cut - 10) + key + " and the rest").encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Cut)
+    threading.Thread(target=httpd.serve_forever, args=(0.05,), daemon=True).start()
+    server = f"http://127.0.0.1:{httpd.server_address[1]}"
+    dataverse = deposit.Dataverse(server, "doi:10.5072/FK2/TEST", TOKEN, retries=0, pause=0)
+    try:
+        for path in ("/api/info/version", "/api/error"):
+            with pytest.raises(deposit.Refused) as raised:
+                dataverse._call("GET", f"{server}{path}")
+            assert TOKEN[:10] not in str(raised.value)  # not even its first ten characters
+    finally:
+        httpd.shutdown()
+
+    # an answer whose first line is the echoed request: http.client quotes it
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(1)
+
+    def answer():
+        connection, _ = listener.accept()
+        with connection:
+            request = connection.recv(65536).decode(errors="replace")
+            echoed = next(line for line in request.split("\r\n") if "key" in line.lower())
+            connection.sendall(echoed.encode() + b"\r\n\r\n")
+
+    threading.Thread(target=answer, daemon=True).start()
+    server = f"http://127.0.0.1:{listener.getsockname()[1]}"
+    dataverse = deposit.Dataverse(server, "doi:10.5072/FK2/TEST", TOKEN, retries=0, pause=0)
+    try:
+        with pytest.raises((deposit.Refused, deposit.Uncertain)) as raised:
+            dataverse._call("GET", f"{server}/api/info/version")
+    finally:
+        listener.close()
+    assert "BadStatusLine" in str(raised.value) and TOKEN not in str(raised.value)
