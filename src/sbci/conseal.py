@@ -2449,6 +2449,14 @@ def endpoints_align(
         squares must sum to 1, so a density passed in its place is refused,
         and so is a string: ``"median"`` is ``None``. Its type, an index's
         range and an array's shape are checked before the kernel is built.
+
+        Estimating the template holds every subject's square-root density
+        at once, 210 MB a subject on ico4: 50 subjects need some 10 GB of
+        memory on the CPU (with ``device="gpu"``, those the GPU cannot hold
+        wait in the CPU's). Where that is too much, estimate the template once
+        where it fits, save the array, and register each subject in its own
+        job with ``template=`` that array: such a job holds the template and
+        the arrays of its own subject, not the cohort's.
     sigma, kernel_degree
         Heat-kernel bandwidth and truncation degree: 0.0027, at which this
         kernel is as narrow as the paper's (the fork's 0.005 with its own

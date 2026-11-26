@@ -1130,7 +1130,12 @@ aligned = result.aligned_endpoints(0)         # an Endpoints object: re-smooth i
 ```
 It is used the same way as `align`. With no `template=`, the default, it
 estimates the Karcher median of the subjects' square-root densities first
-(up to 100 Weiszfeld steps) and registers every subject onto it. To register
+(up to 100 Weiszfeld steps) and registers every subject onto it. Estimating
+it holds every subject's square-root density at once, 210 MB a subject on
+ico4, so 50 subjects need some 10 GB; where that is too much, estimate the
+template once where it fits, save the array, and register each subject in a
+job of its own with `template=` that array, which then holds the template and
+the arrays of that one subject. To register
 one subject onto another, pass `template=` the fixed subject's connectome: it
 stays where it is, and the subjects in the list move onto it. `template=` a
 square-root density array registers onto that: an earlier run's
