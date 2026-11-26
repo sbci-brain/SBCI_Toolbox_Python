@@ -431,21 +431,32 @@ def _list_subjects(manifest: dict, modalities: tuple) -> int:
 
 
 def _ask_terms(cohort: str) -> bool:
-    """Show the cohort's terms and record them accepted on "I agree"; asked once a machine."""
+    """Show the cohort's terms and record them accepted on "I agree"; asked once a machine.
+
+    The terms and the question go to stderr, and are asked only where stdin and stderr are
+    both terminals: a person reads them even with the output sent to a file (``> log.txt``),
+    and no answer is taken where they would go unseen, with stderr sent elsewhere, nor from
+    a pipe.
+    """
     from .download import TERMS_NOTICE, accept_terms, terms_refusal
 
-    if not sys.stdin.isatty():
-        print(f"error: {terms_refusal(cohort)}", file=sys.stderr)
+    if not (sys.stdin.isatty() and sys.stderr.isatty()):
+        refusal = terms_refusal(cohort)
+        if sys.stdin.isatty():  # at a terminal, but the terms would go elsewhere
+            refusal += (
+                "; `sbci download` shows the terms, and asks, on standard error, which is "
+                "sent elsewhere here: run it again without redirecting standard error"
+            )
+        print(f"error: {refusal}", file=sys.stderr)
         return False
-    print(TERMS_NOTICE)
-    try:
-        answer = input('Type "I agree" to accept them (asked once on this machine): ')
-    except EOFError:
-        answer = ""
+    sys.stderr.write(f"{TERMS_NOTICE}\n")
+    sys.stderr.write('Type "I agree" to accept them (asked once on this machine): ')
+    sys.stderr.flush()
+    answer = sys.stdin.readline()  # "" at the end of input
     if answer.strip().lower() != "i agree":
         print("error: the terms were not accepted; nothing was downloaded", file=sys.stderr)
         return False
-    print(f"accepted, and recorded in {accept_terms(cohort)}")
+    print(f"accepted, and recorded in {accept_terms(cohort)}", file=sys.stderr)
     return True
 
 

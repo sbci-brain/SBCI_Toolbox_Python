@@ -348,26 +348,45 @@ def test_new_terms_are_asked_for_again(tmp_path, monkeypatch):
     assert not download.terms_accepted("hcp-ya")
 
 
+class Terminal:
+    """A person at a terminal: stdin gives their answer, stderr keeps what they were shown."""
+
+    def __init__(self, answer=""):
+        self.answer, self.shown = answer, []
+
+    def isatty(self):
+        """A terminal, as far as the command can tell."""
+        return True
+
+    def readline(self):
+        """The line the person types."""
+        return self.answer
+
+    def write(self, text):
+        """What the person is shown."""
+        self.shown.append(text)
+        return len(text)
+
+    def flush(self):
+        """Nothing is held back."""
+
+
 def test_the_command_asks_for_the_terms_in_a_terminal(tmp_path, monkeypatch, capsys):
     manifest, blobs = release(FILES)
     use(monkeypatch, manifest, accepted=False)
     fetcher, calls = local_fetcher(blobs)
     real = download.fetch_cohort
     monkeypatch.setattr(download, "fetch_cohort", lambda *a, **k: real(*a, **k, fetcher=fetcher))
-
-    class Terminal:
-        def isatty(self):
-            return True
-
-    monkeypatch.setattr("sys.stdin", Terminal())
-    monkeypatch.setattr("builtins.input", lambda prompt="": "no")
+    person = Terminal("no\n")
+    monkeypatch.setattr("sys.stdin", person)
+    monkeypatch.setattr("sys.stderr", person)
     assert main(["download", "hcp-ya", "--out", str(tmp_path)]) == 1
-    assert "not accepted" in capsys.readouterr().err and not calls
-    monkeypatch.setattr("builtins.input", lambda prompt="": " I agree ")
+    assert "not accepted" in "".join(person.shown) and not calls
+    person.shown, person.answer = [], " I agree \n"
     assert main(["download", "hcp-ya", "--out", str(tmp_path)]) == 0
-    shown = capsys.readouterr().out
+    shown = "".join(person.shown)
     assert download.TERMS_URL in shown and "accepted, and recorded" in shown
-    monkeypatch.setattr("builtins.input", lambda prompt="": pytest.fail("asked twice"))
+    person.readline = lambda: pytest.fail("asked twice")
     assert main(["download", "hcp-ya", "--out", str(tmp_path / "again")]) == 0
 
 
@@ -1445,3 +1464,32 @@ def test_the_refusal_says_where_to_read_the_terms_and_where_they_are_kept(
         assert "run `sbci download hcp-ya` in a terminal" in refusal  # the whole command
     assert not calls and not (tmp_path / "out").exists()
     assert not (config / download.TERMS_RECORD).exists()
+
+
+def test_the_terms_are_shown_on_stderr_so_a_redirected_output_hides_nothing(
+    tmp_path, monkeypatch, config, capsys
+):
+    """With `> log.txt` the terms went to the file and the person typed blind (A6-09)."""
+    manifest, _ = release(FILES)
+    use(monkeypatch, manifest, accepted=False)
+    person = Terminal("no\n")
+    monkeypatch.setattr("sys.stdin", person)
+    monkeypatch.setattr("sys.stderr", person)
+    assert main(["download", "hcp-ya", "--out", str(tmp_path)]) == 1
+    seen = "".join(person.shown)
+    assert download.TERMS_URL in seen and 'Type "I agree"' in seen
+    assert capsys.readouterr().out == ""  # nothing of the terms in the redirected output
+    assert not (config / download.TERMS_RECORD).exists()
+
+
+def test_no_answer_is_taken_where_the_terms_would_go_unseen(tmp_path, monkeypatch, config, capsys):
+    """A terminal on stdin but stderr sent elsewhere: the question is not asked at all (A6-09)."""
+    manifest, _ = release(FILES)
+    use(monkeypatch, manifest, accepted=False)
+    person = Terminal("I agree\n")
+    person.readline = lambda: pytest.fail("asked with the terms out of sight")
+    monkeypatch.setattr("sys.stdin", person)  # stderr stays captured: no terminal
+    assert main(["download", "hcp-ya", "--out", str(tmp_path)]) == 1
+    printed = capsys.readouterr()
+    assert "without redirecting standard error" in printed.err and printed.out == ""
+    assert not person.shown and not (config / download.TERMS_RECORD).exists()
