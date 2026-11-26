@@ -5992,6 +5992,46 @@ what changed.
   `smooth()` looks for one -- a search of every tracked file finds no current claim that it
   does.
 
+#### Notebooks and scripts (A7-02, A7-05, A7-06, A7-09, A7-10, A7-12, A7-13, A7-15, A7-16, C1-08, C1-26)
+
+- **check_hcp_ya.py (A7-05, A7-16).** Sex was read from `manifest.csv` by row, so a folder
+  holding one more subject gave twelve values for eleven files, 7 of them another subject's.
+  `female_by_subject()` matches rows to files by id; on the eleven alone both readings give
+  the same vector, so the recorded runs stand. Its docstring, `--help` and scripts/README say
+  that `--accept-terms` accepts the terms for whoever runs it: a person who has read them,
+  never an agent.
+- **The prediction sample (A7-09).** `sample` drew every subject with a score; from the HCP's
+  table of 1,206, 76 of 301 drawn had no SC file and `fold K` stopped. It now keeps the
+  subjects whose SC file `fold K` loads, and stops without writing when none has one (the
+  proposal would have overwritten a good sample with an empty one). Where every scored
+  subject has a file, as in the lab's table, the old and new code write the same
+  `sample.csv` over five seeds, so the notebook's sample is what the code draws.
+- **Notebook 03 (A7-12; a crash in section 7).** The fresh fit counts cores with
+  `os.cpu_count()` where `sched_getaffinity` is missing (macOS), and the head-size screen
+  prints its range only when it has one; 195 of 195 made-up cohorts print the line as before.
+- **The r8 benchmark (A7-02).** `scripts/r8_benchmark.py` (`data`, then `predict`), which
+  RESULTS and notebook 03 now cite in place of a lab-only log: the original computation,
+  function by function, through the prediction notebook's own sample, folds and procedure.
+  Compared with a copy of the original; not rerun on real data.
+- **Saved outputs and run cells (A7-06, A7-13).** One saved output of `reliability.ipynb`
+  held a home folder and a user name; that line now reads `<nilearn_data>/fsaverage`, the only
+  output changed in the five notebooks (checked cell by cell), and the notebook builds
+  fsaverage silently in its first cell. Every notebook ends with a timing cell and a
+  run-information cell, saved empty, that prints sbci's version, the commit, Python and the
+  date, and no path.
+- **tour.py and plot_examples.py (C1-08, A7-15)** read `SBCI_HCP_DIR` (or `./hcp-ya`), take a
+  subject's id, and write into the current folder; the tour no longer says `smooth()` reads
+  the toolkit's basis. **hcp_figures.py (C1-26)** parses its flags: an unknown or abbreviated
+  one, or a `--full-cohort` flag without `--full-cohort`, stops it with exit 2 before anything
+  is written; twelve documented command lines read as before.
+- **Recipes (A7-10).** `scripts/make_cohort_tables.py --root` builds the four cohort tables
+  from the HCP's exports, prints counts only, and refuses to write the restricted table inside
+  the repository; `reliability_data.py draw` writes a seeded sample of the reliability kind;
+  tools/README.md explains `--pipeline`, `--spheres` and `--mapping` (correcting the proposal:
+  the SBCI pipeline writes `?h_sphere_reg.vtk` and no MSMSulc sphere, and `build_hcp_fc.py`
+  leaves out a subject whose meshes differ and exits 1 at the end). Whether the recipes give
+  the lab's 943, 422 and 913 needs the HCP's data.
+
 ## Status
 
 All seven ports are done and verified, and the reviews of 5 to 7 October
