@@ -1,7 +1,8 @@
 """The notebooks' code where it was fixed: run here cell by cell, on no data.
 
-03 runs past section 5 without prediction.ipynb beside it (A7-04), and its fresh fit counts
-cores where os.sched_getaffinity is missing (A7-12).
+03 runs past section 5 without prediction.ipynb beside it (A7-04), its fresh fit counts
+cores where os.sched_getaffinity is missing (A7-12), and its section 7 runs when no
+intracranial volume is implausible.
 """
 
 import contextlib
@@ -56,3 +57,43 @@ def test_the_fresh_fit_counts_cores_without_sched_getaffinity():
     namespace = {"os": linux}  # where it is, the cores the job may use, as before
     exec(line, namespace)
     assert namespace["cores"] == 3
+
+
+def test_cohort_section_7_runs_when_no_volume_is_implausible():
+    """The head-size screen raised when no volume was implausible; it prints as saved otherwise.
+
+    It printed the range of the implausible volumes with min() and max(), which raise on
+    an empty selection.
+    """
+    import re
+
+    import numpy as np
+
+    section = next(text for text in code("03_cohort") if "implausible = " in text)
+    block = section.split("\nindependent = ")[0]  # the head-size screen
+    namespace = {"np": np, "HEAD_SIZE_IN": True, "volume": np.array([1.40, 1.45, 1.70, 1.75]),
+                 "values": {"sex": np.array([1.0, 1.0, 0.0, 0.0])}}  # fmt: skip
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        exec(block, namespace)
+    assert printed.getvalue() == (
+        "0 intracranial volumes lie beyond three standard deviations of their sex's mean, "
+        "0 below it\n"
+    )
+    # twenty of each sex around 1.47 and 1.71 L, and one woman far below
+    rng = np.random.default_rng(0)
+    women, men = 1.47 + 0.01 * rng.standard_normal(20), 1.71 + 0.01 * rng.standard_normal(20)
+    namespace.update(volume=np.concatenate([women, [0.83], men]),
+                     values={"sex": np.repeat([1.0, 0.0], [21, 20])})  # fmt: skip
+    printed = io.StringIO()
+    with contextlib.redirect_stdout(printed):
+        exec(block, namespace)
+    pattern = (
+        r"(\d+) intracranial volumes lie beyond three standard deviations of their sex's mean, "
+        r"(\d+) below it, from (\d\.\d\d) to (\d\.\d\d) L\n"
+    )
+    assert re.fullmatch(pattern, printed.getvalue()).groups() == ("1", "1", "0.83", "0.83")
+    book = json.loads((NOTEBOOKS / "03_cohort.ipynb").read_text(encoding="utf-8"))
+    cell = next(c for c in book["cells"] if "implausible = " in "".join(c["source"]))
+    saved = "".join("".join(o.get("text", "")) for o in cell["outputs"] if "text" in o)
+    assert re.fullmatch(pattern, saved.splitlines()[0] + "\n")  # the saved run's line, same form
