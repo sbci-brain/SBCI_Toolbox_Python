@@ -2882,3 +2882,19 @@ def test_the_pair_compute_returns_is_refused_where_a_kernel_goes(grid, connectom
     ):
         with pytest.raises(TypeError, match="derivative=False"):
             call()
+
+
+@pytest.mark.parametrize("order", [0, 99, "fifteen", True])
+def test_an_order_other_than_the_grids_is_refused(grid, order):
+    """order= built the default grids only, and with grids= it was dropped unseen (A4-09)."""
+    with pytest.raises(ValueError, match="order"):
+        endpoints_align(
+            [made(grid, 1), made(grid, 2)], template=0, grids=(grid, grid), order=order, **SMALL
+        )
+
+
+def test_the_grids_own_order_is_taken_with_them(grid):
+    result = endpoints_align(
+        [made(grid, 1), made(grid, 2)], template=0, grids=(grid, grid), order=grid.order, **SMALL
+    )
+    assert len(result.warps) == 2

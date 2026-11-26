@@ -2491,6 +2491,16 @@ def default_grids(order: int = DEFAULT_WARP_ORDER):
     return _hemisphere_grids(order, rotate=False)
 
 
+def _the_grids_order(order, grids) -> bool:
+    """Whether ``order`` is the basis order every one of ``grids`` was built with."""
+    if isinstance(order, (bool, np.bool_, str, bytes)):
+        return False
+    try:
+        return all(float(order) == float(grid.order) for grid in grids)
+    except (AttributeError, TypeError, ValueError):
+        return False
+
+
 _OTHER_GRIDS = (
     "was built on other grids than this alignment's: its endpoints would be read by vertex "
     "index in the wrong frame. Build it on these grids (EndpointConnectome.from_points or "
@@ -2541,7 +2551,7 @@ def endpoints_align(
     template=None,
     sigma: float | None = None,
     kernel_degree: int = DEFAULT_KERNEL_DEGREE,
-    order: int = DEFAULT_WARP_ORDER,
+    order: int | None = None,
     delta: float | None = None,
     max_iterations: int | None = None,
     threshold: float | None = None,
@@ -2589,11 +2599,14 @@ def endpoints_align(
         cutoff (:meth:`HeatKernelBuilder.cutoff`) keeps 12.4 degrees, where
         the converged series would keep 25.8; ``kernel_degree`` therefore
         changes the kernel, not only its accuracy (:class:`HeatKernelBuilder`).
-    order, delta, max_iterations, threshold, step_clamp, viscosity
-        Velocity-basis order and gradient-descent settings. The order is 15;
-        the others, left out, are the paper's -- step 0.1, up to 1000
-        iterations, threshold 1e-6, no clamp and no smoothing; the public
-        code's (0.05, 100, 1e-4, 0.2, 0.05) are the ``PUBLIC_*`` constants.
+    order
+        The velocity basis's harmonic order, 15 when left out. It builds the
+        default grids, so it is refused with ``grids``, which carry their own,
+        unless it is theirs.
+    delta, max_iterations, threshold, step_clamp, viscosity
+        Gradient-descent settings. Left out, they are the paper's -- step 0.1,
+        up to 1000 iterations, threshold 1e-6, no clamp and no smoothing; the
+        public code's (0.05, 100, 1e-4, 0.2, 0.05) are the ``PUBLIC_*`` constants.
         Before 7 October 2026 the public code's were the defaults; the
         paper's undo 93% to 97% of a known warp where they stopped at 52% to
         75% (module docstring, item 8). A whole subject takes 50 to 490
@@ -2648,7 +2661,13 @@ def endpoints_align(
     sigma = _bandwidth(DEFAULT_SIGMA if sigma is None else sigma)
     _kernel_degree(kernel_degree)
     if grids is None:
-        grids = default_grids(order)
+        grids = default_grids(DEFAULT_WARP_ORDER if order is None else order)
+    elif order is not None and not _the_grids_order(order, grids):
+        raise ValueError(
+            f"order={order!r} is not the order the grids given were built with "
+            f"({', '.join(str(getattr(grid, 'order', '?')) for grid in grids)}): order builds "
+            "the default grids, and grids= carry their own; leave order out"
+        )
     lh_grid, rh_grid = grids
     subjects = [
         _as_subject(item, lh_grid, rh_grid, name=f"connectome {index}")
