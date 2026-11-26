@@ -352,8 +352,9 @@ built from the bundled white surface, with nothing to fetch (PORTING.md item
 the method's: whether ConSEAL's template, with `area_weighted=True`, should
 take its Karcher median in the weighted measure too, and whether to offer an
 unrestricted PCA beside the functional one (docs/review-2026-10-05.md).
-PORTING.md item 2 leaves two questions for the group, the diagonal of the
-global coupling and which inner product the published figures used, and
+PORTING.md item 2 leaves one question for the group, which inner product the
+published figures used (the diagonal of the global coupling is moot on
+connectome files, whose diagonal is zero), and
 item 5 asks whoever specified the API to review the test `local_test`
 chose. Everything else needs no decision — it is engineering work, already
 scoped.

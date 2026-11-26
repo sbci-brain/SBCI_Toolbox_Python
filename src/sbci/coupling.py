@@ -11,7 +11,7 @@ its pattern: on the tutorial's eleven young adults a subject's map with them
 zeroed correlates with its own at r = 0.88 to 0.96, and with them kept 0.5% to
 1.7% of cortical vertices have negative coupling.
 
-Three details of the reference are easy to miss and are reproduced here.
+Details of the reference that are easy to miss, kept here:
 
 *The global and local forms are not correlations.* They use the uncentred inner
 product, ``dot(fc, sc) / (|fc| |sc|)`` -- a cosine similarity. The discrete form
@@ -21,15 +21,21 @@ but only two of them are.
 
 *Constant profiles become NaN, not zero.* A vertex whose row never changes
 carries no information about coupling, and dividing by its zero norm would give
-a spurious value. The reference drops those vertices before computing and
-writes NaN back into their slots, and the mask is the intersection of the
-constant columns of SC and of FC.
+a spurious value. The reference drops a vertex whose profile is constant in SC
+or in FC -- it keeps the vertices whose columns vary in both -- before
+computing, writes NaN back into the dropped vertices' slots, and compares the
+others over the vertices kept.
 
-*The diagonal is handled inconsistently.* ``calculate_sfc_gbl`` removes it only
-when asked to symmetrize, while ``calculate_sfc_loc`` and ``calculate_sfc_dct``
-always remove it. That asymmetry is preserved here because it changes the
-numbers, and `PORTING.md` records it as a question for the group rather than
-something to quietly tidy up.
+*Sums are plain, not area-weighted.* The paper's integrals weight each vertex
+by its area; the reference sums plainly, and so does this port. The ico4 areas
+are 57 to 68 fsaverage vertices, and weighting by them moves the global map of
+:func:`sbci.example` by at most 7e-4 (r = 1.000000 with the plain one).
+
+*The diagonal.* ``calculate_sfc_gbl`` clears it only when asked to symmetrize,
+while ``calculate_sfc_loc`` and ``calculate_sfc_dct`` always clear it; the port
+does the same. A file's diagonal is zero, which adds nothing to a cosine, so on
+connectome files the global form's choice changes nothing. On matrices with a
+diagonal, such as ``to_atlas``'s, the global form keeps it.
 
 The matrices are read a block of :data:`BLOCK` rows at a time and never copied
 whole. From a connectome, ``sc.coupling(fc)`` builds each block from the stored

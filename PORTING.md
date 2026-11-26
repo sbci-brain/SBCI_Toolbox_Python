@@ -115,7 +115,7 @@ subject's SC and FC, compared to the port:
 Unlike the smoothing port this agrees to full float64, because the SFC code
 path carries no single-precision inputs.
 
-### Two things the reference does that are worth knowing
+### What the reference does that is worth knowing
 
 **The discrete form is not a cosine similarity.** `calculate_sfc_gbl` and
 `calculate_sfc_loc` use the uncentred inner product,
@@ -128,9 +128,16 @@ them are. Worth checking which one the published figures used.
 diagonal only when asked to symmetrize a triangular input, while
 `calculate_sfc_loc` and `calculate_sfc_dct` always clear it. So calling the
 global form on an already-symmetric matrix leaves self-connectivity in the
-profile while the other two drop it. The port preserves this because changing
-it would change published numbers, but it looks like an oversight rather than
-a decision -- one for the group.
+profile while the other two drop it. The port preserves this. On connectome
+files the question is moot (item 42): a file stores no diagonal, so its
+matrices' diagonal is zero, which adds nothing to a cosine, and the global
+form gives the same map whether it keeps the diagonal or clears it. It matters
+only for matrices that hold one, such as `to_atlas`'s.
+
+**The sums are plain.** The paper's integrals weight each vertex by its area;
+the reference sums plainly, and so does the port. The ico4 areas run from 57 to
+68 fsaverage vertices, and weighting by them moves `sbci.example`'s global map
+by at most 7.0e-4, r = 1.000000 with the plain one (item 42).
 
 ### Measured on the HCP Young Adult cohort
 
