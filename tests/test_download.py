@@ -1162,3 +1162,54 @@ def test_what_the_download_writes_keeps_the_mode_open_gives(tmp_path):
     for name in ("DATA_USE.txt", "plain.txt"):
         assert (tmp_path / name).stat().st_mode & 0o777 == 0o664
     assert (tmp_path / "DATA_USE.txt").read_bytes() == (tmp_path / "plain.txt").read_bytes()
+
+
+def test_a_lock_let_go_and_removed_is_not_taken_by_two_downloads(tmp_path, monkeypatch):
+    """A let go, then removed the sidecar: B locked the old file, C a new one (A6-10)."""
+    import fcntl
+
+    partial = tmp_path / "sub-X_sc.h5.part"
+    first = download._owned(partial, "sub-X_sc.h5")  # A
+    first.__enter__()
+    real, calls = fcntl.flock, []
+
+    def as_the_first_lets_go(handle, operation):
+        # B opened the sidecar while A held it, and asks for the lock as A lets go
+        if not calls:
+            first.__exit__(None, None, None)
+        calls.append(handle)
+        return real(handle, operation)
+
+    monkeypatch.setattr(fcntl, "flock", as_the_first_lets_go)
+    with download._owned(partial, "sub-X_sc.h5"):  # B
+        assert len(calls) == 2  # its first lock was on a sidecar gone: taken again
+        monkeypatch.setattr(fcntl, "flock", real)
+        with pytest.raises(OSError, match="another download is writing sub-X_sc.h5"):
+            with download._owned(partial, "sub-X_sc.h5"):  # C, while B holds the part
+                pass
+    assert not partial.with_name(partial.name + ".lock").exists()
+
+
+def test_without_locks_a_download_removes_only_its_own_sidecar(tmp_path, monkeypatch):
+    """With no locks to take, a download that ended removed the next one's sidecar (A6-10)."""
+    import errno
+    import fcntl
+    import os
+
+    def no_locks(handle, operation):
+        raise OSError(errno.ENOLCK, os.strerror(errno.ENOLCK))
+
+    monkeypatch.setattr(fcntl, "flock", no_locks)
+    partial = tmp_path / "sub-X_sc.h5.part"
+    lock = partial.with_name(partial.name + ".lock")
+    a, b, d = (download._owned(partial, "sub-X_sc.h5") for _ in range(3))
+    with pytest.warns(RuntimeWarning, match="keeps no file locks"):
+        a.__enter__()
+    b.__enter__()  # no lock to refuse it: the warning said to run one at a time
+    a.__exit__(None, None, None)  # its sidecar, still under the name, goes
+    assert not lock.exists()
+    d.__enter__()  # a new sidecar
+    b.__exit__(None, None, None)  # not B's: left for D
+    assert lock.exists()
+    d.__exit__(None, None, None)
+    assert not lock.exists()

@@ -324,6 +324,8 @@ _NO_LOCKS = frozenset(
 )
 #: Folders already warned that they keep no locks: the warning comes once for each.
 _UNLOCKED: set = set()
+#: Tries at the lock while other downloads let go of the sidecar and remove it under it.
+LOCK_TRIES = 10
 
 
 def _no_link(path: Path) -> None:
@@ -415,6 +417,14 @@ def _lock(handle, partial: Path, name: str) -> bool:
     return True
 
 
+def _same_file(handle, path: Path) -> bool:
+    """Whether ``path`` still names the file open as ``handle``, a link there not followed."""
+    try:
+        return os.path.samestat(os.fstat(handle.fileno()), os.lstat(path))
+    except FileNotFoundError:
+        return False
+
+
 @contextmanager
 def _owned(partial: Path, name: str):
     """Hold ``partial`` for this download; a second download into the folder is refused.
@@ -422,23 +432,45 @@ def _owned(partial: Path, name: str):
     Two downloads into one folder would take up the same ``.part`` and append to it
     between them, and the bytes that came would be blamed on the server. The lock is
     advisory, on a sidecar beside the part, held while the part is written, verified and
-    moved onto its destination; the sidecar goes with it. A download that cannot take the
-    lock is told whose it is. On a filesystem that keeps no locks the download goes on
-    without one, with a warning (:func:`_lock`). The sidecar is never opened through a
-    symbolic link.
+    moved onto its destination; the sidecar goes with it, removed while still held, so a
+    download that locks it the moment it is let go finds it gone. A lock taken on a sidecar
+    the name no longer leads to is let go and taken again on the one there now, so two
+    downloads never hold one part. A download that cannot take the lock is told whose it
+    is. On a filesystem that keeps no locks the download goes on without one, with a
+    warning (:func:`_lock`), and removes the sidecar only if it is still the one it opened.
+    The sidecar is never opened through a symbolic link.
     """
     lock = partial.with_name(partial.name + ".lock")
-    handle = _open_sidecar(lock)
-    try:
-        _lock(handle, partial, name)
-    except BaseException:
-        handle.close()  # a lock held is the other download's, and stays its
-        raise
+    for _ in range(LOCK_TRIES):
+        handle = _open_sidecar(lock)
+        try:
+            locked = _lock(handle, partial, name)
+            if not locked or _same_file(handle, lock):
+                break
+        except BaseException:
+            handle.close()  # a lock held is the other download's, and stays its
+            raise
+        handle.close()  # a sidecar another download let go of and removed: take the new one
+    else:
+        raise OSError(
+            f"the lock beside {partial} changed hands {LOCK_TRIES} times as it was taken; "
+            "run the download again"
+        )
     try:
         yield
     finally:
-        handle.close()  # releases the lock
-        lock.unlink(missing_ok=True)
+        if os.name == "nt":  # pragma: no cover - Windows removes no file held open
+            handle.close()
+            try:
+                lock.unlink(missing_ok=True)
+            except OSError:
+                pass  # open in another download, which removes it in turn
+        else:
+            try:
+                if _same_file(handle, lock):
+                    lock.unlink(missing_ok=True)  # held still: none can lock it, then find it gone
+            finally:
+                handle.close()  # releases the lock
 
 
 def _transfer(opener, destination: Path, size: int, name: str, where: str) -> None:
