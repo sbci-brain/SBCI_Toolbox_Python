@@ -1167,6 +1167,17 @@ class StationaryWarp:
         docstring, item 3) and smooths the frame components as scalars (item
         16). ``displacement`` is ``(n_vertices, 2)``, in the ``(e1, e2)`` frame;
         a single row was added to every vertex.
+
+        Adding a step ``u`` to the field ``v`` makes the warp ``exp(v + u)``
+        (smoothed first when ``viscosity`` is set), which is the step's flow
+        after ``exp(v)``, ``exp(u) o exp(v)``, only to first order. Once the
+        warp is large, the step realized turns away from the one asked for, the
+        more the finer the step's harmonics. Measured on the bundled ico4
+        sphere, with a smooth ``v`` (harmonic degrees 1 to 4) moving the
+        vertices 6 degrees on average, the realized step's cosine with the one
+        asked for was 0.80 for a step of harmonic degree 15 and 0.97 to 0.99 for
+        degrees 1, 2 and 4; with ``v`` at 2 degrees it was 0.97 or more at every
+        degree up to 15. Every step is still judged by the cost it brings.
         """
         if self._rigid_last and self._rigid_query is not None:
             raise ValueError(
