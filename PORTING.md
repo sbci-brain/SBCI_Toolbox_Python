@@ -6039,6 +6039,40 @@ what changed.
   leaves out a subject whose meshes differ and exits 1 at the end). Whether the recipes give
   the lab's 943, 422 and 913 needs the HCP's data.
 
+#### Coupling, the grid's numbering, cohorts (A1-07, A1-09, A1-10, A1-14 to A1-19, C1-17)
+
+- **Coupling a block of rows at a time (A1-16).** `sc.coupling(fc)` expanded both connectomes
+  to 5124 x 5124 and copied them twice more. Every form now reads 256 rows at a time
+  (`coupling.BLOCK`), built from the stored triangles, with each block's columns kept in row
+  order. With the example's two files loaded (0.19 GB) the process peaked at 1.95 GB (global),
+  1.78 (region) and 2.30 (discrete), and now at 0.26, 0.30 and 0.28 GB. All 145 recorded
+  outputs -- every form, all 44 bundled atlases at two `min_area`s, and awkward pairs -- are the
+  same bits as before; the proposal's `block[:, keep]` laid the columns out column by column,
+  which summed each row in another order and moved results by up to 4.9e-15.
+- **What the coupling keeps (A1-07, A1-09).** The docstring says it keeps the vertices whose
+  columns vary in both matrices, and it and item 2 say the sums are plain and the diagonal
+  question is moot on connectome files, whose diagonal is zero. Weighting by the areas moves
+  the example's global map by at most 7.0e-4 (r = 1.000000).
+- **Label 0 is no region (A1-10).** The region form pooled label 0 -- the medial wall and the
+  cortex a partial atlas leaves out -- as one region across both hemispheres; its vertices now
+  give NaN, and the MATLAB comparison puts the reference's pooling back test-side. 29 of the
+  44 atlases change, and only at label 0: Gordon has 1,358 cortical vertices there, 1,350 of
+  which had a value and are now NaN; PALS-B12 OrbitoFrontal 4,272 and 4,271. The other 15,
+  Desikan among them, give the same bits, so no published number moves.
+- **Atlas names (A1-19).** `labels=` takes an atlas or its name, and
+  `coupling(fc, scope="discrete", atlas=...)` gives the atlas-level form, the same bits as the
+  call by hand.
+- **The grid's numbering (A1-14); EXCHANGE_SUFFIX (A1-15); seeds on the wall (A1-18); `plot`'s
+  keywords (C1-17).** `export.py` states that the grid is numbered as fsaverage's and
+  fsaverage5's first 2,562 vertices a hemisphere (checked within 3.9e-6 degree); `load()`
+  knows an exchange file by `spec.EXCHANGE_SUFFIX`; `seed(vertex=)` on the medial wall warns,
+  saying whether the file holds anything there; `plot` documents the keywords it passes on.
+- **Zero-padded ids (A1-17).** A table's `1` did not meet `sub-01`. A number now meets the one
+  file id of its value, with a warning naming each such reading, and only when no other id of
+  that number is in the tables or among the files: beside `sub-07` and `sub-007` a `7` is read
+  as neither. The proposal's rule crossed three pairs of subjects in the check; this one
+  crosses none.
+
 ## Status
 
 All seven ports are done and verified, and the reviews of 5 to 7 October
