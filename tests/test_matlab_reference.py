@@ -180,6 +180,9 @@ def test_smooth_method_matches_matlab(eigenpairs, reference_kappa, monkeypatch):
             "--endpoints (VERIFICATION.md, Tier 4)"
         )
     connectome = ContinuousConnectome.load(found[0])
+    # tools/import_legacy.py records the weighting as "unrecorded", which smooth()
+    # refuses to re-smooth unweighted unless told; the MATLAB counted each streamline once
+    connectome.metadata.fields["streamline_weighting"] = "none"
     area = np.asarray(connectome.area, dtype=np.float64)
 
     expected = np.asarray(_read(path, "DM"), dtype=np.float64)

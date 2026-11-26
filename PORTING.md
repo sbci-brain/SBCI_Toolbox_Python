@@ -5903,6 +5903,23 @@ it is applied here on its own; this item records them as they land.
   written. The new test in `tests/test_convert.py` fails on the earlier tool. Tier 4's import of
   the toolkit's `smoothed_sc_avg_0.005_ico4.mat` names 0.005, as before.
 
+### Weighted streamlines are not re-smoothed as if unweighted (A2-04), 26 November 2026
+
+- **The problem.** The format stores no streamline weights with the endpoints, so a file
+  labelled SIFT2 was re-smoothed counting each streamline once, giving exactly the unweighted
+  density, and came back still labelled SIFT2.
+- **The fix.** `smooth()` refuses, with `MissingDataError`, a file whose
+  `streamline_weighting` does not begin "none", naming the label and the way to smooth
+  unweighted on purpose: set it to "none" first, and the result records it. Every file the
+  package writes says "none" -- the release, `sbci convert`, the synthetic example -- but for
+  `tools/import_legacy.py`, which writes "unrecorded" since it cannot tell where a file came
+  from, so its SC needs the label set before it is re-smoothed; the pipeline's `c3_main`
+  takes no weights, so for its output "none" is right. Tier 4's comparison with the MATLAB,
+  and its probe, set it for the imported example.
+- **Checked.** The review's check went from a SIFT2 file re-smoothed and still labelled SIFT2
+  to the refusal; labelled "none" it smooths and records "none", and the example's "none
+  (...)" smooths. No script behind a published number smooths a file labelled otherwise.
+
 ## Status
 
 All seven ports are done and verified, and the reviews of 5 to 7 October

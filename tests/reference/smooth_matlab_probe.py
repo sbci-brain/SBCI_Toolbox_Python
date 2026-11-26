@@ -76,6 +76,7 @@ smoothing._kernel_pair = lambda kernel, bandwidth, area, left, right, nu=None: (
     diffusion_kernel(*left, bandwidth),  # the MATLAB's kernels: no column scaled to unit mass
     diffusion_kernel(*right, bandwidth),
 )
+connectome.metadata.fields["streamline_weighting"] = "none"  # the MATLAB counted each once
 smoothed = connectome.smooth(
     kernel="rdk", bandwidth=kappa, eigenpairs=basis, mask_medial_wall=False
 ).dense()

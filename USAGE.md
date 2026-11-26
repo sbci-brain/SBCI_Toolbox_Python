@@ -1797,7 +1797,11 @@ sbci validate derivatives/sub-100307_sc.h5
 
 The bandwidth is read from the SC file's name,
 `smoothed_sc_avg_<bandwidth>_<grid>.mat`; `--bandwidth` is needed only for a
-file named otherwise, and is refused when it disagrees with the name.
+file named otherwise, and is refused when it disagrees with the name. The SC
+it writes records its streamline weighting as `"unrecorded"`, so re-smoothing
+it asks you to say first that its streamlines count one each, as the legacy
+pipeline's `c3_main` counted them:
+`sc.metadata.fields["streamline_weighting"] = "none"`.
 
 Verified end to end on the SBCI_Toolkit example subject, in a run that
 predates the validator's stricter checks of PORTING.md item 42: both files
@@ -1858,6 +1862,7 @@ The common cases:
 | --- | --- | --- |
 | `sc.smooth()` on a file with no `/endpoints` | `MissingDataError` | nothing to re-smooth from; the group is optional |
 | `sc.smooth()` on endpoints stored as vertices only | `MissingDataError` | `shk` needs where each streamline crossed, not the nearest vertex |
+| `sc.smooth()` on a file whose `streamline_weighting` is not `"none"`: one labelled SIFT2, or one `tools/import_legacy.py` wrote, `"unrecorded"` | `MissingDataError` naming the label, and how to smooth unweighted on purpose | the format stores no weights, so the result would be an unweighted density under that label |
 | `fc.smooth()` | `ValueError`: only a structural connectome can be re-smoothed | a functional connectome has no streamlines |
 | `sbci.load(path)` with metadata outside the format's values | `MetadataError` naming the key | an unknown kernel, a bandwidth that is not positive, a key of the other modality, a version that is not MAJOR.MINOR.PATCH |
 | `find_basis()` finding damaged toolkit files | `MissingDataError` naming them and `sbci basis --force` | their SHA-256 is not the pinned one |

@@ -1681,6 +1681,15 @@ _NO_POSITIONS = (
     "rh_sphere), which keeps them, or pass kernel='rdk'."
 )
 
+_WEIGHTED = (
+    "This file does not say its streamlines count one each "
+    "(streamline_weighting={weighting!r}), and the format stores no weights with the "
+    "endpoints, so re-smoothing them would give an unweighted density labelled "
+    "{weighting!r}. To smooth them unweighted, say so first -- "
+    "connectome.metadata.fields['streamline_weighting'] = 'none' -- and the result "
+    "records it."
+)
+
 EIGENPAIR_FILES = ("EV_LBO_ds_ico4_L.mat", "EV_LBO_ds_ico4_R.mat")
 """The SBCI_Toolkit's basis files: what :func:`find_basis` looks for, and what
 ``eigenpairs=`` reads when it names a directory."""
@@ -1938,6 +1947,13 @@ def _kernel_pair(kernel, bandwidth, area, left, right, nu=None):
     return pair[0], pair[1]
 
 
+def _unweighted(value) -> bool:
+    """Whether ``streamline_weighting`` says each streamline counts once: it begins "none"."""
+    return value is None or (
+        isinstance(value, str) and re.match(r"\s*none\b", value, re.IGNORECASE) is not None
+    )
+
+
 def _positive(name: str, value) -> float:
     """A number :func:`smooth` takes, as a float, refused unless it is positive and finite.
 
@@ -2031,7 +2047,10 @@ def smooth(
         For a functional connectome, which has no streamlines; and for kernel
         settings that make no usable kernel, naming them.
     MissingDataError
-        For a connectome without endpoints.
+        For a connectome without endpoints, and for one whose
+        ``streamline_weighting`` is other than ``"none"``: the format stores
+        no weights, so the result would be an unweighted density under that
+        label.
     """
     if kernel not in KERNELS:
         raise ValueError(f"kernel must be one of {KERNELS}, got {kernel!r}")
@@ -2050,6 +2069,9 @@ def smooth(
         raise ValueError(_NOT_STRUCTURAL.format(modality=modality))
     if getattr(connectome, "endpoints", None) is None:
         raise MissingDataError(_NO_ENDPOINTS)
+    weighting = getattr(metadata, "fields", {}).get("streamline_weighting")
+    if not _unweighted(weighting):
+        raise MissingDataError(_WEIGHTED.format(weighting=weighting))
 
     if kernel == "shk":
         sigma = DEFAULT_SIGMA if bandwidth is None else bandwidth

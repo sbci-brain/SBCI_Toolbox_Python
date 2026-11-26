@@ -1621,6 +1621,20 @@ def test_a_density_that_is_not_finite_is_refused_before_anything_can_save_it():
         _finish(connectome, dense, "matern", 50.0, nu=200.0)
 
 
+def test_a_weighted_file_is_not_resmoothed_as_if_unweighted(smoothable, toy_basis):
+    """A file labelled SIFT2 came back smoothed unweighted, and still labelled SIFT2 (A2-04)."""
+    from sbci.errors import MissingDataError
+
+    smoothable.metadata.fields["streamline_weighting"] = "SIFT2"
+    with pytest.raises(MissingDataError, match="each \\(streamline_weighting='SIFT2'\\)"):
+        smoothable.smooth(kernel="rdk", bandwidth=1.0, eigenpairs=toy_basis)
+    smoothable.metadata.fields["streamline_weighting"] = "none"
+    out = smoothable.smooth(kernel="rdk", bandwidth=1.0, eigenpairs=toy_basis)
+    assert out.metadata["streamline_weighting"] == "none"
+    smoothable.metadata.fields["streamline_weighting"] = "None (synthetic: drawn, not tracked)"
+    smoothable.smooth(kernel="rdk", bandwidth=1.0, eigenpairs=toy_basis)
+
+
 def test_a_resmoothed_file_says_how_it_was_smoothed(smoothable, toy_basis, tmp_path):
     """The released provenance, "smoothed by sbci (kernel shk ...)", survived an rdk one (A2-09)."""
     import hashlib
