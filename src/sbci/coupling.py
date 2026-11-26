@@ -260,6 +260,17 @@ def _local(n: int, rows, labels: np.ndarray, min_area: int) -> np.ndarray:
     return out
 
 
+def _labels_of(labels) -> np.ndarray:
+    """Per-vertex labels from an array, an :class:`~sbci.Atlas` or a bundled atlas's name."""
+    from .atlas import Atlas, load_atlas
+
+    if isinstance(labels, str):
+        labels = load_atlas(labels)
+    if isinstance(labels, Atlas):
+        labels = labels.labels
+    return np.asarray(labels).ravel()
+
+
 def global_coupling(sc, fc, triangular: bool = False) -> np.ndarray:
     """Coupling of each vertex's whole-surface profile.
 
@@ -291,7 +302,10 @@ def discrete_coupling(sc, fc, triangular: bool = False) -> np.ndarray:
     """Coupling of already-parcellated region profiles.
 
     Port of ``calculate_sfc_dct.m``. Unlike the other two this is a Pearson
-    correlation, because the reference uses ``corr2``.
+    correlation, because the reference uses ``corr2``. For an atlas, pass SC's
+    mean density and FC's mean correlation over the regions,
+    ``sc.to_atlas(atlas, how="mean")`` and ``fc.to_atlas(atlas)``, or call
+    ``sc.coupling(fc, scope="discrete", atlas=atlas)``.
 
     Examples
     --------
@@ -323,14 +337,16 @@ def local_coupling(
     Parameters
     ----------
     labels
-        Per-vertex region label, as from :func:`sbci.load_atlas`.
+        Per-vertex region label, as from :func:`sbci.load_atlas` -- or the
+        atlas itself, an :class:`~sbci.Atlas` or a bundled atlas's name such as
+        ``"Desikan"``.
     min_area
         Regions with fewer vertices than this give NaN: a similarity between
         two very short vectors is inflated. A vertex whose label is NaN is in
         no region, and gives NaN too.
     """
     n, rows = _prepared(sc, fc, triangular, clear=True)
-    labels = np.asarray(labels).ravel()
+    labels = _labels_of(labels)
     if labels.size != n:
         raise ValueError(f"{labels.size} labels for {n} vertices")
     return _local(n, rows, labels, min_area)
@@ -345,17 +361,20 @@ def structure_function_coupling(sc, fc, scope: str = "global", **kwargs) -> np.n
         Two :class:`~sbci.ContinuousConnectome` objects on the same grid, for
         the same subject.
     scope
-        ``"global"`` for one value per vertex over the whole surface,
-        ``"region"`` for the within-region pattern, which needs ``labels=``,
-        ``"discrete"`` for the Pearson form (:func:`discrete_coupling`) on the
-        two grid matrices as they are, one value per vertex, as the MATLAB
-        reference was run. For the atlas-level summary, pass
-        :func:`discrete_coupling` SC's mean density and FC's mean correlation
-        over the regions, ``sc.to_atlas(atlas, how="mean")`` and
-        ``fc.to_atlas(atlas)``: SC's default, its mass, grows with a region's size.
+        ``"global"`` for one value per vertex over the whole surface;
+        ``"region"`` for the within-region pattern, which needs ``labels=``
+        (an array of labels, an :class:`~sbci.Atlas` or a bundled atlas's
+        name); ``"discrete"`` for the Pearson form (:func:`discrete_coupling`).
+        With ``atlas=``, the discrete form gives one value per region of that
+        atlas, from SC's mean density and FC's mean correlation over the
+        regions, ``sc.to_atlas(atlas, how="mean")`` and ``fc.to_atlas(atlas)``
+        (SC's default, its mass, grows with a region's size). Without it, the
+        discrete form runs on the two grid matrices as they are, one value per
+        vertex, as the MATLAB reference was run.
     **kwargs
-        ``labels`` and ``min_area`` for ``"region"``, and ``triangular`` for
-        any: passed to the array functions.
+        ``labels`` and ``min_area`` for ``"region"``, ``atlas`` for
+        ``"discrete"``, and ``triangular`` for any: passed to the array
+        functions.
 
     The profiles are built from the stored triangles a block of rows at a
     time, so no ``5124 x 5124`` matrix is formed.
@@ -371,6 +390,14 @@ def structure_function_coupling(sc, fc, scope: str = "global", **kwargs) -> np.n
         raise ValueError(f"labels= goes with scope='region', not scope={scope!r}")
     if scope == "region" and labels is None:
         raise ValueError("scope='region' needs labels=, e.g. load_atlas('Desikan').labels")
+    atlas = kwargs.pop("atlas", None)
+    if atlas is not None:
+        if scope != "discrete":
+            raise ValueError(
+                f"atlas= goes with scope='discrete', not scope={scope!r}; a region's own "
+                "pattern takes labels=, which takes an atlas too"
+            )
+        return discrete_coupling(sc.to_atlas(atlas, how="mean"), fc.to_atlas(atlas), **kwargs)
 
     if kwargs.get("triangular", False):
         # the stored triangles are symmetric already; the array functions symmetrize as asked
@@ -394,7 +421,7 @@ def structure_function_coupling(sc, fc, scope: str = "global", **kwargs) -> np.n
     min_area = kwargs.pop("min_area", MIN_AREA)
     if kwargs:
         raise TypeError(f"scope='region' takes no {', '.join(kwargs)}")
-    labels = np.asarray(labels).ravel()
+    labels = _labels_of(labels)
     if labels.size != n:
         raise ValueError(f"{labels.size} labels for {n} vertices")
     return _local(n, rows, labels, min_area)

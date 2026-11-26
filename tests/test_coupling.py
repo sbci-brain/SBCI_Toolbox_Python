@@ -712,6 +712,30 @@ def test_coupling_holds_no_dense_matrix():
         assert peak < 100e6, (scope, peak)  # one 5124 x 5124 float64 matrix is 210 MB
 
 
+def test_labels_take_an_atlas_and_the_discrete_form_an_atlas():
+    """labels="Desikan" was read as one label for 5,124 vertices, and refused."""
+    import sbci
+
+    sc, fc = sbci.example("sc"), sbci.example("fc")
+    desikan = sbci.load_atlas("Desikan")
+    by_labels = sc.coupling(fc, scope="region", labels=desikan.labels)
+    np.testing.assert_array_equal(sc.coupling(fc, scope="region", labels="Desikan"), by_labels)
+    np.testing.assert_array_equal(sc.coupling(fc, scope="region", labels=desikan), by_labels)
+    dense = sc.dense(np.float64), fc.dense(np.float64)
+    np.testing.assert_array_equal(local_coupling(*dense, "Desikan"), by_labels)
+    regions = sc.coupling(fc, scope="discrete", atlas="Desikan")
+    expected = discrete_coupling(sc.to_atlas(desikan, how="mean"), fc.to_atlas(desikan))
+    assert regions.shape == (68,)
+    np.testing.assert_array_equal(regions, expected)
+    np.testing.assert_array_equal(sc.coupling(fc, scope="discrete", atlas=desikan), expected)
+    with pytest.raises(ValueError, match="atlas= goes with scope='discrete'"):
+        structure_function_coupling(sc, fc, scope="global", atlas="Desikan")
+    with pytest.raises(ValueError, match="atlas= goes with scope='discrete'"):
+        sc.coupling(fc, scope="region", labels="Desikan", atlas="Desikan")
+    with pytest.raises(ValueError, match="5124 labels for 3 vertices"):
+        local_coupling(np.eye(3), np.eye(3), "Desikan")
+
+
 def test_a_connectome_pair_takes_only_its_scopes_keywords():
     import sbci
 

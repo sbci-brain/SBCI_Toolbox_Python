@@ -334,14 +334,22 @@ class ContinuousConnectome:
         """Structure-function coupling, as defined in the 2021 paper.
 
         Cosine similarity between the SC and FC profiles, with negative FC
-        values kept. ``scope="global"`` gives one map over the surface,
-        ``scope="region"`` the within-region pattern (which needs ``labels=``),
-        and ``scope="discrete"`` the reference's discrete form on the grid's
-        matrices -- a Pearson correlation rather than a cosine, following the
-        reference. For an atlas-level summary, pass
-        :func:`sbci.coupling.discrete_coupling` SC's mean density and FC's mean
-        correlation over the regions, ``sc.to_atlas(atlas, how="mean")`` and
-        ``fc.to_atlas(atlas)``: SC's default, its mass, grows with a region's size.
+        values kept. ``scope="global"`` gives one map over the surface;
+        ``scope="region"`` the within-region pattern, which needs ``labels=``:
+        labels per vertex, an :class:`~sbci.Atlas` or a bundled atlas's name,
+        ``labels="Desikan"``. ``scope="discrete"`` is the reference's discrete
+        form, a Pearson correlation rather than a cosine: with ``atlas=``, one
+        value per region, from SC's mean density and FC's mean correlation over
+        the regions (SC's default, its mass, grows with a region's size);
+        without it, the same form on the grid's own matrices, one value per
+        vertex, as the reference was run. See
+        :func:`sbci.coupling.structure_function_coupling`.
+
+        Examples
+        --------
+        >>> whole = sc.coupling(fc)                                       # doctest: +SKIP
+        >>> inside = sc.coupling(fc, scope="region", labels="Desikan")    # doctest: +SKIP
+        >>> regions = sc.coupling(fc, scope="discrete", atlas="Desikan")  # doctest: +SKIP
         """
         from .coupling import structure_function_coupling
 

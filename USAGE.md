@@ -335,7 +335,6 @@ reads its row without materializing the dense matrix.
 
 ```python
 import sbci
-from sbci.coupling import discrete_coupling
 
 sc = sbci.load("hcp-ya/sub-100307_sc.h5")
 fc = sbci.load("hcp-ya/sub-100307_fc.h5")
@@ -343,7 +342,7 @@ atlas = sbci.load_atlas("Desikan")
 
 whole = sc.coupling(fc, scope="global")                         # (5124,), mean 0.217
 local = sc.coupling(fc, scope="region", labels=atlas.labels)    # (5124,), mean 0.595
-regions = discrete_coupling(sc.to_atlas(atlas, how="mean"), fc.to_atlas(atlas))   # (68,), mean 0.364
+regions = sc.coupling(fc, scope="discrete", atlas=atlas)        # (68,), mean 0.364
 sc.plot(whole, mesh="fsaverage")
 ```
 
@@ -351,12 +350,14 @@ sc.plot(whole, mesh="fsaverage")
 and any vertex whose profile is constant, and in the region form the vertices
 of label 0, the cortex the atlas leaves out. Local coupling runs higher than
 global because neighbouring vertices inside a region share both structure and
-function. `scope="discrete"` applies the Pearson form to the matrices as they
-come, the grid's, as the MATLAB reference does; for the atlas-level summary,
-hand `discrete_coupling` the two atlas matrices, as above, like for like: FC's
+function. `scope="discrete"` is the Pearson form. With `atlas=`, as above, it
+gives one value per region from the two atlas matrices, like for like: FC's
 mean correlation (`to_atlas` averages it through Fisher-z) against SC's mean
-density, `how="mean"`. SC's default, `"mass"`, grows with the regions' size,
-which then enters the result.
+density, `how="mean"`; `discrete_coupling(sc.to_atlas(atlas, how="mean"),
+fc.to_atlas(atlas))` gives the same. SC's `to_atlas` default, `"mass"`, grows
+with the regions' size, which would then enter the result. Without `atlas=` the
+form takes the grid's own matrices, as the MATLAB reference was run. `labels=`
+also takes an atlas, or its name.
 
 On the eleven young adults, global coupling averages 0.200 to 0.268 per
 subject, within-region coupling 0.595 to 0.679, and the Desikan-level form
@@ -1888,5 +1889,6 @@ The common cases:
 | `sbci.load("x.dconn.nii")` | `InvalidFileError`: an exchange file, which the package writes but does not read | the resampling to fsLR-32k is many-to-one; load the `.h5` |
 | `sbci.load_atlas("Shaefer200")` | `sbci.atlas.UnknownAtlasError`, naming the three closest atlas names | atlas names are looked up, and a typo should not read as "no such atlas" |
 | `sc.coupling(fc, labels=...)` without `scope="region"` | `ValueError`: labels= goes with scope='region' | the other scopes have no regions |
+| `sc.coupling(fc, atlas=...)` without `scope="discrete"` | `ValueError`: atlas= goes with scope='discrete' | a region's own pattern takes `labels=` instead |
 
 Every message in the table says what has to happen.
