@@ -5885,8 +5885,8 @@ it is applied here on its own; this item records them as they land.
   held, means another download. ENOLCK, ENOSYS or EOPNOTSUPP mean the filesystem keeps no
   locks: a `RuntimeWarning`, once a folder, says to run one download at a time there, and the
   download goes on without the lock. Any other error is said as itself. The review's
-  proposal also changed how the lock's sidecar is taken and removed (A6-10, A6-16); those are
-  low items, not applied here.
+  proposal also changed how the lock's sidecar is taken and removed (A6-10, A6-16); those
+  low items came later, with the other low fixes below.
 - **Checked.** With `flock` answering ENOLCK, the review's check went from "another download
   is writing" to the download completing with the warning; a lock really held is still
   refused, and EIO is said as itself. The new test in `tests/test_download.py` fails on the
@@ -5916,7 +5916,8 @@ it is applied here on its own; this item records them as they land.
   `smoothed_sc_avg_<bandwidth>_<grid>.mat` (`sbci.convert.parse_sc_name`, which `sbci convert`
   uses); `--bandwidth` is needed only for a file named otherwise, and is refused (exit 2) when
   it disagrees with the name or is not a positive number. The review's proposal also moved the
-  tool onto `sbci convert`'s conversion (A6-13), a low item not applied here.
+  tool onto `sbci convert`'s conversion (A6-13), a low item that came later, with the other low
+  fixes below.
 - **Checked.** The review's check went from 0.005 recorded for a file named `_0.01_`, and a
   disagreeing `--bandwidth` taken, to 0.01 recorded and the disagreement refused with nothing
   written. The new test in `tests/test_convert.py` fails on the earlier tool. Tier 4's import of
@@ -6072,6 +6073,50 @@ what changed.
   that number is in the tables or among the files: beside `sub-07` and `sub-007` a `7` is read
   as neither. The proposal's rule crossed three pairs of subjects in the check; this one
   crosses none.
+
+#### Downloads, the terms, the CLI and CI (A6-08 to A6-22, B1-02, C1-04)
+
+- **Downloads in a shared folder (A6-16, A6-10).** A symbolic link planted in a download
+  folder was followed: the `.part` was appended to its target, and DATA_USE.txt's target was
+  overwritten. The part, the lock's sidecar, DATA_USE.txt and manifest.csv are now opened
+  after a check and with `O_NOFOLLOW`, a link there refused, and files take the mode `open()`
+  gives them, in binary on Windows. The sidecar is removed while still held, and a lock taken
+  on a sidecar its name no longer leads to is taken again: with six processes racing for
+  20 s, two held one part 386,243 times before and none after.
+- **Busy or unreachable servers (A6-08, A6-14).** A single 429 or 503 ended a download; a
+  refused connection, an unknown name or a bad certificate read as "the connection broke 4
+  times". 429, 500, 502, 503 and 504 are now asked again, five tries in all, after the
+  server's Retry-After (seconds, or an HTTP date read as UTC) or 2, 4, 8, 16 s, at most 60 s;
+  the guestbook's POST only on 429 and 503, since Dataverse records an answer when it is
+  posted. "could not reach <server>" comes at once for a certificate or a name that does not
+  exist, and after the usual tries for what can clear by itself -- the proposal gave up at
+  once on those too, which one lookup failing for a moment would have ended a cohort's
+  download with, and its date parsing crashed on a Retry-After of "²".
+- **Stale parts and tar members (A6-15, A6-11).** A part left by another transfer that fails
+  its SHA-256 is fetched once more from byte 0 before the published file is blamed; a wanted
+  tar member that is no regular file comes by range, where it raised AttributeError.
+- **The terms (B1-02, A6-09, A6-21).** The refusal names the terms' address, the command and
+  where an acceptance is recorded. The terms and the question go to standard error, and are
+  asked only where standard input and standard error are both terminals; the terms are shown
+  word for word, the words whose SHA-256 the record keeps, with how they were accepted, so
+  earlier records stay valid (this machine's own, of 20 October, still counts). Accepting
+  still needs a person typing "I agree" at a terminal, or the flag or keyword.
+- **The deposit tool's token (A6-12).** Messages were cut before the token was taken out, so
+  up to its first ten characters could be left at the cut, in the proposal and before; it is
+  now taken out first, in any case.
+- **import_legacy (A6-13).** It converts with `sbci.convert.clean`, as `sbci convert` does,
+  names its files through `subject_id` (no `sub-sub-`), reports the diagonal's and the wall's
+  shares, refuses an SC with mass on its diagonal, takes version options, and checks each file
+  with `sbci validate` before keeping it. `area_weights`, which the release's builders import,
+  is unchanged; on the SBCI_Toolkit's example the import is the same bits as before.
+- **Help, the sdist, SbciError, the audit (A6-17, A6-20, A6-22, C1-04).** Every command's
+  help says what it does, true of this branch (the proposal described the basis as it was
+  before M1); the sdist's configuration says what Hatch does; SbciError's docstring names the
+  errors it is the base of, all eleven; `scripts/audit_api.py` never accepts the terms.
+- **CI (A6-18).** The job that downloads with the terms accepted runs in this repository
+  alone, on its pushes and its own branches' pull requests -- the proposal's guard still ran it
+  in a fork whose owner enabled workflows. CI gains a Python 3.11 row and a job on the
+  declared minimum versions, which passes here on Python 3.10; neither has run on GitHub yet.
 
 ## Status
 
