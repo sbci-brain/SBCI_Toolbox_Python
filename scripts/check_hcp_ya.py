@@ -11,9 +11,11 @@ cohort loader, the test-retest functions and the export are
 ``scripts/audit_api.py``'s. The first check that does not hold stops the script with
 exit code 1.
 
-The HCP's data use terms must have been accepted on the machine, at the prompt
-of ``sbci download``, or ``--accept-terms`` accepts them, having read them. It needs
-the plotting extra; with the render extra the surface figure is drawn through
+The HCP's data use terms must have been accepted on the machine, by a person, in a
+terminal, at the prompt of ``sbci download hcp-ya``. Running this script with
+``--accept-terms`` accepts them on the machine in the name of whoever runs it: only a
+person who has read them passes it, and an agent stops and asks that person instead.
+It needs the plotting extra; with the render extra the surface figure is drawn through
 PyVista as well. Under ten minutes on four cores (three to eight measured).
 """
 
@@ -61,7 +63,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--accept-terms",
         action="store_true",
-        help="accept the WU-Minn HCP Open Access Data Use Terms, having read them",
+        help="accept the WU-Minn HCP Open Access Data Use Terms on this machine: for a person "
+        "who has read them, never for an agent",
     )
     args = parser.parse_args(argv)
 
