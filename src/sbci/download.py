@@ -23,12 +23,14 @@ Retry-After honoured up to a minute, five times in all; one that cannot be reach
 said so, at once where that will last.
 
 The files are redistributed under the WU-Minn HCP Consortium Open Access Data Use Terms.
-Downloading needs those terms accepted once on the machine -- ``sbci download`` asks, or
-``accept_terms=True`` / ``--accept-terms`` -- and the acceptance is kept in the user's
-configuration directory (``~/.config/sbci``, or ``$SBCI_CONFIG_DIR``). Every download also
-writes them beside the files, as ``DATA_USE.txt``. A Dataverse that asks a downloader for
-the dataset's guestbook (6.10 and later) is sent the answer "I agree", which that acceptance
-stands behind, to its one question asking for agreement to the terms
+Downloading needs those terms accepted once on the machine -- ``sbci download`` shows them,
+word for word as :func:`terms_text` gives them, and asks; or ``accept_terms=True`` /
+``--accept-terms`` -- and the acceptance is kept in the user's configuration directory
+(:func:`terms_record_path`: ``$SBCI_CONFIG_DIR``, else ``$XDG_CONFIG_HOME/sbci``, else
+``~/.config/sbci``), with the SHA-256 of those words and how they were accepted. Every
+download also writes them beside the files, as ``DATA_USE.txt``. A Dataverse that asks a
+downloader for the dataset's guestbook (6.10 and later) is sent the answer "I agree", which
+that acceptance stands behind, to its one question asking for agreement to the terms
 (:data:`GUESTBOOK_QUESTION`) and to no other: a guestbook that asks anything else is refused.
 
 :func:`fetch_basis` fetches the other data the package does not bundle: the SBCI_Toolkit's
@@ -77,15 +79,15 @@ GUESTBOOK_QUESTION = (
     'Type "I agree" to confirm that you have read and agree to the WU-Minn HCP Consortium '
     f"Open Access Data Use Terms ({TERMS_URL})."
 )
-#: What ``sbci download`` shows before asking for the terms to be accepted.
+#: What ``sbci download`` shows above the terms' own words (:func:`terms_text`), before it
+#: asks for them to be accepted.
 TERMS_NOTICE = f"""\
 The HCP Young Adult connectomes are derived from data of the WU-Minn Human Connectome
 Project and redistributed under the WU-Minn HCP Consortium Open Access Data Use Terms:
   {TERMS_URL}
-Among them: you will not attempt to identify or contact any subject; you will follow your
-institution's rules for research on human subjects; you will redistribute these data, or
-data derived from them, only under the same terms; and you will acknowledge the HCP in any
-public presentation of results, in the words of DATA_USE.txt, written beside the files."""
+Read them there, and the summary below, which is written beside the files as DATA_USE.txt."""
+#: Between two rules of this length ``sbci download`` shows :func:`terms_text`, word for word.
+TERMS_RULE = "-" * 72
 
 #: The SBCI_Toolkit's Laplace-Beltrami basis of the ico4 grid, which the MATLAB's kernels use:
 #: two files of the SBCI group's SBCI_Toolkit, read at one commit, each with its size and its
@@ -148,8 +150,18 @@ def terms_record_path() -> Path:
     return config_dir() / TERMS_RECORD
 
 
+def terms_text(cohort: str = "hcp-ya") -> str:
+    """The cohort's terms in the index's own words; empty for a cohort without terms.
+
+    ``sbci download`` shows them word for word before it asks, every download writes them
+    beside the files as ``DATA_USE.txt``, and an acceptance records their SHA-256: what is
+    accepted is what was shown.
+    """
+    return load_manifest(cohort).get("data_use", "")
+
+
 def _terms_digest(manifest: dict) -> str:
-    """What an acceptance is of: these terms, as the index words them."""
+    """What an acceptance is of: these terms, as the index words them and the prompt shows them."""
     return hashlib.sha256(manifest.get("data_use", "").encode("utf-8")).hexdigest()
 
 
@@ -178,11 +190,13 @@ def terms_accepted(cohort: str = "hcp-ya") -> bool:
     return entry.get("terms_sha256") == _terms_digest(manifest)
 
 
-def accept_terms(cohort: str = "hcp-ya") -> Path:
+def accept_terms(cohort: str = "hcp-ya", how: str = "accept_terms()") -> Path:
     """Record that the cohort's terms of use are accepted on this machine; the record's path.
 
     Call it only having read the terms: for ``hcp-ya``, the WU-Minn HCP Consortium Open
-    Access Data Use Terms (:data:`TERMS_URL`), which ``DATA_USE.txt`` summarizes.
+    Access Data Use Terms (:data:`TERMS_URL`), which ``DATA_USE.txt`` summarizes. The
+    record, :func:`terms_record_path`, keeps the SHA-256 of :func:`terms_text`, so terms
+    that change are asked for again, and ``how`` they were accepted.
     """
     manifest = load_manifest(cohort)
     record = _read_record()
@@ -191,6 +205,7 @@ def accept_terms(cohort: str = "hcp-ya") -> Path:
         "terms": manifest.get("release", {}).get("terms", TERMS_URL),
         "dataset": manifest.get("release", {}).get("dataset"),
         "accepted": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "how": how,
     }
     path = terms_record_path()
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -213,11 +228,16 @@ def terms_refusal(cohort: str = "hcp-ya", flag: str = "--accept-terms") -> str:
     )
 
 
-def _require_terms(manifest: dict, cohort: str, accept: bool) -> None:
+def _require_terms(manifest: dict, cohort: str, accept: bool, report) -> None:
+    """Go on once the terms are accepted; with ``accept``, record them and say where."""
     if not manifest.get("data_use") or terms_accepted(cohort):
         return
     if accept:
-        accept_terms(cohort)
+        path = accept_terms(cohort, how="accept_terms=True (--accept-terms)")
+        report(
+            f"  the {cohort} terms are recorded as accepted on this machine, by "
+            f"accept_terms=True (--accept-terms), in {path}"
+        )
         return
     raise TermsNotAccepted(terms_refusal(cohort, "--accept-terms (accept_terms=True in Python)"))
 
@@ -955,8 +975,9 @@ def fetch_cohort(
         Where progress lines go.
     accept_terms
         Accept the cohort's terms of use (the WU-Minn HCP Consortium Open Access Data
-        Use Terms) on this machine before downloading, as :func:`accept_terms` does. They
-        need accepting once; without that, :class:`TermsNotAccepted` is raised.
+        Use Terms) on this machine before downloading, as :func:`accept_terms` does, and
+        say through ``report`` where the acceptance is recorded. They need accepting once;
+        without that, :class:`TermsNotAccepted` is raised.
 
     Returns
     -------
@@ -977,7 +998,7 @@ def fetch_cohort(
                     "has not been released"
                 )
     out = _check_out(out)  # before the terms are recorded, not after
-    _require_terms(manifest, cohort, accept_terms)
+    _require_terms(manifest, cohort, accept_terms, report)
     out.mkdir(parents=True, exist_ok=True)
     # The terms go beside the files before the first of them comes: written last, they
     # were missing beside the files of a download that failed, or was killed, part way.

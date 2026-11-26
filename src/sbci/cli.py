@@ -436,9 +436,18 @@ def _ask_terms(cohort: str) -> bool:
     The terms and the question go to stderr, and are asked only where stdin and stderr are
     both terminals: a person reads them even with the output sent to a file (``> log.txt``),
     and no answer is taken where they would go unseen, with stderr sent elsewhere, nor from
-    a pipe.
+    a pipe. The terms are shown word for word as :func:`sbci.download.terms_text` gives
+    them, the words whose SHA-256 the record keeps, and the record's path is named before
+    the answer.
     """
-    from .download import TERMS_NOTICE, accept_terms, terms_refusal
+    from .download import (
+        TERMS_NOTICE,
+        TERMS_RULE,
+        accept_terms,
+        terms_record_path,
+        terms_refusal,
+        terms_text,
+    )
 
     if not (sys.stdin.isatty() and sys.stderr.isatty()):
         refusal = terms_refusal(cohort)
@@ -449,14 +458,20 @@ def _ask_terms(cohort: str) -> bool:
             )
         print(f"error: {refusal}", file=sys.stderr)
         return False
-    sys.stderr.write(f"{TERMS_NOTICE}\n")
-    sys.stderr.write('Type "I agree" to accept them (asked once on this machine): ')
+    terms = terms_text(cohort)
+    ending = "" if terms.endswith("\n") else "\n"
+    sys.stderr.write(
+        f"{TERMS_NOTICE}\n{TERMS_RULE}\n{terms}{ending}{TERMS_RULE}\n"
+        f"Typing I agree records the acceptance in {terms_record_path()}.\n"
+        'Type "I agree" to accept them (asked once on this machine): '
+    )
     sys.stderr.flush()
     answer = sys.stdin.readline()  # "" at the end of input
     if answer.strip().lower() != "i agree":
         print("error: the terms were not accepted; nothing was downloaded", file=sys.stderr)
         return False
-    print(f"accepted, and recorded in {accept_terms(cohort)}", file=sys.stderr)
+    path = accept_terms(cohort, how='typed "I agree" at the prompt of sbci download')
+    print(f"accepted, and recorded in {path}", file=sys.stderr)
     return True
 
 

@@ -1493,3 +1493,46 @@ def test_no_answer_is_taken_where_the_terms_would_go_unseen(tmp_path, monkeypatc
     printed = capsys.readouterr()
     assert "without redirecting standard error" in printed.err and printed.out == ""
     assert not person.shown and not (config / download.TERMS_RECORD).exists()
+
+
+def test_the_record_is_of_the_words_shown_and_says_how_and_where(
+    tmp_path, monkeypatch, config, capsys
+):
+    """The digest covered words never shown; --accept-terms recorded without a word (A6-21)."""
+    manifest, blobs = release(FILES)
+    use(monkeypatch, manifest, accepted=False)
+    fetcher, _ = local_fetcher(blobs)
+    real = download.fetch_cohort
+    monkeypatch.setattr(download, "fetch_cohort", lambda *a, **k: real(*a, **k, fetcher=fetcher))
+    person = Terminal("I agree\n")
+    monkeypatch.setattr("sys.stdin", person)
+    monkeypatch.setattr("sys.stderr", person)
+    assert main(["download", "hcp-ya", "--out", str(tmp_path / "a")]) == 0
+    seen = "".join(person.shown)
+    shown = seen.split(download.TERMS_RULE + "\n")[1]  # the words between the rules
+    assert shown == download.terms_text("hcp-ya") == TERMS
+    entry = json.loads((config / download.TERMS_RECORD).read_text())["hcp-ya"]
+    assert entry["terms_sha256"] == sha(shown.encode())
+    assert entry["how"] == 'typed "I agree" at the prompt of sbci download'
+    record = config / download.TERMS_RECORD
+    assert seen.index(f"records the acceptance in {record}") < seen.index('Type "I agree"')
+    # a script's acceptance says where it went, and how
+    monkeypatch.setenv("SBCI_CONFIG_DIR", str(tmp_path / "script-config"))
+    lines = []
+    real(tmp_path / "b", fetcher=fetcher, accept_terms=True, report=lines.append)
+    record = tmp_path / "script-config" / download.TERMS_RECORD
+    assert any("recorded as accepted on this machine" in x and str(record) in x for x in lines)
+    assert json.loads(record.read_text())["hcp-ya"]["how"] == "accept_terms=True (--accept-terms)"
+
+
+def test_a_record_written_before_how_was_kept_still_stands(tmp_path, monkeypatch, config):
+    """The digest is of the same words as before: an earlier acceptance still stands (A6-21)."""
+    manifest, _ = release(FILES)
+    use(monkeypatch, manifest, accepted=False)
+    config.mkdir()
+    old = {"terms_sha256": sha(TERMS.encode()), "accepted": "2026-10-15T13:00:00+00:00"}
+    (config / download.TERMS_RECORD).write_text(json.dumps({"hcp-ya": old}))
+    assert download.terms_accepted("hcp-ya")
+    download.accept_terms("hcp-ya")  # accepted again, by the function, as a script may
+    entry = json.loads((config / download.TERMS_RECORD).read_text())["hcp-ya"]
+    assert entry["terms_sha256"] == old["terms_sha256"] and entry["how"] == "accept_terms()"

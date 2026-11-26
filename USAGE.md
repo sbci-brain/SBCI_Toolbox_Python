@@ -118,11 +118,14 @@ the lab first released on Google Drive.
 
 The data are the WU-Minn Human Connectome Project's, redistributed under its
 [Open Access Data Use Terms](https://www.humanconnectome.org/study/hcp-young-adult/document/wu-minn-hcp-consortium-open-access-data-use-terms).
-The first download on a machine shows a summary of them, with that link, and
-asks you to type `I agree`. The answer is kept in `accepted_terms.json` under
-`$SBCI_CONFIG_DIR` if it is set, else under `$XDG_CONFIG_HOME/sbci`, else
-under `~/.config/sbci`, and asked for again only if the terms change. A script, or a machine with no terminal,
-passes `--accept-terms` (`accept_terms=True` in Python), having read them.
+The first download on a machine shows them in the terminal, word for word as
+`DATA_USE.txt` gives them, with that link, and asks you to type `I agree`. The
+answer is kept in `accepted_terms.json` under `$SBCI_CONFIG_DIR` if it is set,
+else under `$XDG_CONFIG_HOME/sbci`, else under `~/.config/sbci`, with the
+SHA-256 of the words shown, and asked for again only if the terms change. A
+script, or a machine with no terminal, passes `--accept-terms`
+(`accept_terms=True` in Python), having read them; the download then says
+where it recorded the acceptance.
 Every download writes `DATA_USE.txt` beside the files, with the
 acknowledgment a publication must carry and the dataset's citation, and
 `manifest.csv`, with each subject's sex and the HCP's open-access age band
