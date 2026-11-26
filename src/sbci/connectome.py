@@ -458,6 +458,25 @@ class ContinuousConnectome:
             Which bundled geometry to draw on: ``"inflated"``, ``"white"``,
             ``"pial"`` or ``"sphere"`` (turned into anatomical orientation for
             display; see :func:`sbci.plotting.plot_surface`).
+        **kwargs
+            Passed to :func:`sbci.plotting.plot_surface`, which describes them
+            all, with this connectome as its ``connectome=``, so that its
+            medial wall is left uncoloured. Among them: ``title=`` (none by
+            default); ``cmap=`` (``"coolwarm"``); ``vmin=`` and ``vmax=``
+            (the map's own range by default; on a symmetric scale one given
+            alone is mirrored about zero); ``threshold=``, which leaves values
+            smaller in magnitude to the shading; ``shading=`` (``True``:
+            sulcal depth under the map, the medial wall flat); ``mesh=``,
+            ``"ico4"`` (the default, the grid itself), ``"fsaverage5"`` or
+            ``"fsaverage"``; and ``engine=``, ``"matplotlib"`` (the default)
+            or ``"pyvista"``. ``views=``, ``symmetric=`` and ``bg_map=`` are
+            taken too. Any other keyword goes on to nilearn's ``plot_surf``
+            under the matplotlib engine; the pyvista engine refuses it.
+
+        Examples
+        --------
+        >>> figure = sc.plot(sc.seed(vertex=1234), mesh="fsaverage5",
+        ...                  title="vertex 1234", threshold=1e-10)   # doctest: +SKIP
         """
         from .plotting import plot_surface
 

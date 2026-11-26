@@ -363,3 +363,27 @@ def test_a_wall_seed_of_a_file_with_wall_mass_says_so(dense, area, sc_metadata):
     with pytest.warns(UserWarning, match="this one holds some there, which sbci validate fails"):
         profile = leaky.seed(vertex=4)
     assert profile.any()
+
+
+# --- the review of 23 November 2026 (C1-17) ------------------------------------------------
+
+
+def test_plot_documents_the_keywords_it_passes_on(monkeypatch, connectome):
+    """Only surface= was documented, though plot passes mesh=, engine= and the rest along."""
+    import inspect
+
+    from sbci import plotting
+
+    doc = " ".join(ContinuousConnectome.plot.__doc__.split())
+    taken = inspect.signature(plotting.plot_surface).parameters
+    keywords = ("mesh", "engine", "title", "threshold", "shading", "cmap", "vmin", "vmax")
+    for name in keywords + ("views", "symmetric", "bg_map"):
+        assert f"``{name}=``" in doc and name in taken, name
+    defaults = {"mesh": "ico4", "engine": "matplotlib", "title": None, "shading": True}
+    defaults["cmap"] = "coolwarm"
+    for name, value in defaults.items():
+        assert taken[name].default == value, name
+    seen = {}
+    monkeypatch.setattr(plotting, "plot_surface", lambda values, **kwargs: seen.update(kwargs))
+    connectome.plot(np.ones(5), **{name: name for name in keywords})
+    assert all(seen[name] == name for name in keywords) and seen["connectome"] is connectome
