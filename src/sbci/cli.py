@@ -39,6 +39,13 @@ def build_parser() -> argparse.ArgumentParser:
         "download",
         help="fetch HCP Young Adult connectomes from UNC Dataverse: the tutorial's eleven "
         "subjects, about 1 GB, any of the 946 by id, or all of them, 85 GB",
+        description="Fetch HCP Young Adult connectomes from their release on UNC Dataverse "
+        "(doi:10.15139/S3/NDAJYX), check every file's SHA-256, and keep the files already "
+        "present and correct, so it can be run again. With no --subject or --all it fetches "
+        "the tutorial's eleven subjects, about 1 GB; --list shows all 946. The files come "
+        "under the WU-Minn HCP Consortium Open Access Data Use Terms, accepted once a "
+        "machine at the prompt this command shows in a terminal; the acceptance is kept in "
+        "$SBCI_CONFIG_DIR, else $XDG_CONFIG_HOME/sbci, else ~/.config/sbci.",
     )
     download.add_argument("cohort", help="cohort name: hcp-ya")
     which = download.add_mutually_exclusive_group()
@@ -71,6 +78,11 @@ def build_parser() -> argparse.ArgumentParser:
         "basis",
         help="fetch the SBCI_Toolkit's Laplace-Beltrami basis, 100 MB, for comparisons with "
         "the MATLAB; smooth() does not need it",
+        description="Fetch the SBCI_Toolkit's Laplace-Beltrami basis of the ico4 grid, the "
+        "one the MATLAB's rdk and matern kernels use: two files of about 50 MB from the SBCI "
+        "group's SBCI_Toolkit on GitHub, read at one fixed commit and each checked against "
+        "its SHA-256. smooth() does not need it, since it builds the grid's own basis; it "
+        "serves comparisons with the MATLAB, smooth(..., eigenpairs=find_basis()).",
     )
     basis.add_argument(
         "--out",
@@ -79,14 +91,33 @@ def build_parser() -> argparse.ArgumentParser:
     )
     basis.add_argument("--force", action="store_true", help="fetch it again even if present")
 
-    validate = subparsers.add_parser("validate", help="check a file against the spec")
+    validate = subparsers.add_parser(
+        "validate",
+        help="check a file against the spec",
+        description="Check a .h5 connectome file against the package's file format: its "
+        "structure, its arrays and its metadata, in thirteen checks, each printed as [PASS] "
+        "or [FAIL]. The exit status is 0 when all pass, 1 otherwise.",
+    )
     validate.add_argument("path", help="path to a .h5 computational file")
 
-    info = subparsers.add_parser("info", help="summarize a connectome file")
+    info = subparsers.add_parser(
+        "info",
+        help="summarize a connectome file",
+        description="Print what a .h5 connectome file holds, without opening Python: its "
+        "modality, vertices and cortex, grid, format version and normalization; for SC the "
+        "kernel and bandwidth, the streamline count, whether it carries endpoints, and its "
+        "total mass; for FC the nuisance model; then the pipeline version and the value "
+        "range. The exit status is 1 for a file that cannot be read.",
+    )
     info.add_argument("path", help="path to a .h5 computational file")
 
     example = subparsers.add_parser(
-        "example", help="write a synthetic connectome, to try the package without data"
+        "example",
+        help="write a synthetic connectome, to try the package without data",
+        description="Write a synthetic connectome on the real ico4 grid, to try the package "
+        "without data or before the HCP's terms are accepted. The SC carries synthetic "
+        "streamline endpoints, so smooth() and endpoints_align() run on it; --modality fc "
+        "writes an FC. It is not measured data: never use it for a claim about brains.",
     )
     example.add_argument(
         "--modality", default="sc", choices=("sc", "fc"), help="which kind to build"
@@ -100,6 +131,9 @@ def build_parser() -> argparse.ArgumentParser:
         "cohort",
         help="check a folder of sub-<id>_<sc|fc>.h5 files against a subject table: who is in, "
         "who is left out, and why",
+        description="Check folders of sub-<id>_<sc|fc>.h5 files against subject tables: who "
+        "is in, who is left out, and why. The exit status is 0 when the cohort loads, and 1 "
+        "when it is refused, with the reasons printed (and written to --report).",
     )
     cohort.add_argument(
         "folder", nargs="+", help="folders of computational files, searched with subfolders"
@@ -147,7 +181,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="write the per-subject report here (.csv or .tsv), the cohort refused or not",
     )
 
-    atlases = subparsers.add_parser("atlases", help="list the bundled atlases")
+    atlases = subparsers.add_parser(
+        "atlases",
+        help="list the bundled atlases",
+        description="List the atlases bundled with the package, with their region counts and "
+        "the short names load_atlas() takes; --match narrows the list, and the exit status "
+        "is 1 when no atlas matches.",
+    )
     atlases.add_argument("--match", help="only names containing this text")
 
     convert = subparsers.add_parser(

@@ -66,3 +66,29 @@ def test_no_install_advice_points_at_pypi(folder):
         text = " ".join(path.read_text(encoding="utf-8").split())
         found += [f"{path.relative_to(ROOT)}: {m.group(0)}" for m in PYPI_FORM.finditer(text)]
     assert not found
+
+
+# --- the command line's help (A6-17) ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("command", "words"),
+    [
+        ("download", ("tutorial's eleven subjects", "~/.config/sbci", "SHA-256")),
+        ("basis", ("rdk and matern", "SHA-256", "smooth() does not need it")),
+        ("validate", ("file format", "[PASS] or [FAIL]", "0 when all pass")),
+        ("info", ("modality", "total mass", "1 for a file that cannot be read")),
+        ("example", ("synthetic", "never use it for a claim about brains")),
+        ("cohort", ("who is left out", "1 when it is refused")),
+        ("atlases", ("region counts", "1 when no atlas matches")),
+    ],
+)
+def test_each_command_says_what_it_does(command, words, capsys):
+    """`sbci basis --help` and `sbci validate --help` printed usage and options only."""
+    from sbci.cli import main
+
+    with pytest.raises(SystemExit):
+        main([command, "--help"])
+    shown = " ".join(capsys.readouterr().out.split())
+    for word in words:
+        assert word in shown
