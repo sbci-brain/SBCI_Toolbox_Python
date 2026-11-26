@@ -882,14 +882,14 @@ def test_a_cut_basis_transfer_is_taken_up_and_a_server_without_ranges_refused(tm
     assert (tmp_path / "c" / "EV_LBO_ds_ico4_L.mat").read_bytes() == BASIS["EV_LBO_ds_ico4_L.mat"]
 
 
-def test_sbci_basis_fetches_and_says_where_smooth_looks(tmp_path, raw, monkeypatch, capsys):
+def test_sbci_basis_fetches_and_says_where_find_basis_looks(tmp_path, raw, monkeypatch, capsys):
     monkeypatch.setenv("SBCI_LBO_DIR", str(tmp_path / "lbo"))
     assert main(["basis"]) == 0
     out = capsys.readouterr().out
     assert f"the Laplace-Beltrami basis is in {tmp_path / 'lbo'}" in out
-    assert "SBCI_LBO_DIR at" not in out  # where smooth() looks: nothing more to do
+    assert "SBCI_LBO_DIR at" not in out  # where find_basis() looks: nothing more to do
     assert main(["basis", "--out", str(tmp_path / "elsewhere")]) == 0
-    assert "point SBCI_LBO_DIR at" in capsys.readouterr().out
+    assert "find_basis() looks elsewhere: point SBCI_LBO_DIR at" in capsys.readouterr().out
     del RawFiles.files["EV_LBO_ds_ico4_R.mat"]
     assert main(["basis", "--out", str(tmp_path / "third"), "--force"]) == 1
     assert "answered 404 for EV_LBO_ds_ico4_R.mat" in capsys.readouterr().err

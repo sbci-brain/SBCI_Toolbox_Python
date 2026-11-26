@@ -347,7 +347,8 @@ diagonal was decided with the review of 5 October 2026) -- and one method
 decision: whether the FPCA should minimize the area-weighted error (item 5,
 *What the areas weight*). Q4 has one ratification left (Annex A); the
 Laplace-Beltrami basis, once the open part of SPEC_QUESTIONS.md item 8, is
-fetched from SBCI_Toolkit when first needed. Two decisions PORTING.md item 20 still lists are
+built from the bundled white surface, with nothing to fetch (PORTING.md item
+42). Two decisions PORTING.md item 20 still lists are
 the method's: whether ConSEAL's template, with `area_weighted=True`, should
 take its Karcher median in the weighted measure too, and whether to offer an
 unrestricted PCA beside the functional one (docs/review-2026-10-05.md).
