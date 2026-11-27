@@ -5780,9 +5780,16 @@ it is applied here on its own; this item records them as they land.
   2.44 GB, and takes 78 s and 1.04 GB on the same loaded Mac. `tests/test_conseal.py` gains
   a turn far from the icosahedral rotations, the scan's coverage, the half-turn and the
   area weights.
-- **Still open.** The review's check 10, 24 random turns of the tutorial subject (real
-  data), and the new search on a GPU: its CuPy path mirrors the old one's, and
-  `tests/test_gpu.py` checks it bit for bit against the CPU, but neither has run.
+- **Run since, on Longleaf (26 November 2026).** The review's check 10, on real data: the
+  tutorial subject's 803,741 streamlines with each hemisphere turned by its own rotation, 24
+  pairs drawn at random over all rotations (seed 2611; turns of 24 to 179 degrees, 36 of the
+  48 above 90), and the search alone, `register(..., init_rotation=True)` with
+  `max_iterations=0`, at the defaults. All 48 turns were found within 0.071 degree (median
+  0.036), and every pair was kept, on the CPU and on an L40 GPU, which kept the CPU's turns
+  bit for bit; a search took 44 to 58 s on the CPU and 7 to 9 s on the GPU (job 10933531).
+  `tests/test_gpu.py` passes on a V100 and an L40S, and on two released subjects the GPU
+  picks the CPU's rotations bit for bit in `endpoints_align` too (`gpu_review_probe.py
+  rotation`; see *On Longleaf* below).
 
 ### Install hints that name the repository (C1-01), 25 November 2026
 
@@ -6061,8 +6068,11 @@ it is applied here on its own; this item records them as they land.
   rise; the 12 of known warps came out the same, bit for bit, and 7 of the 8 between two
   subjects met steps that would fold (7 to 3,189 refusals) and ended 0.002% to 0.10% lower
   in cost, the same figures as the review's own run. `tests/test_conseal.py`, 168 passed,
-  gains six tests and counts the halved tries in the existing ones. Not run: the GPU's twin
-  tests, which need a GPU.
+  gains six tests and counts the halved tries in the existing ones. On a GPU since (an L40S
+  and a V100, on Longleaf, 26 November 2026): `tests/test_gpu.py` passes 39 of 39 at the
+  default halvings, and the delta sweep above takes the same number of steps on the GPU as
+  on the CPU, its cost trace within 1.6e-6 of the starting cost of the CPU's
+  (`check_A4-04_gpu.py`).
 
 ### The low-severity fixes, applied by area, 26 November 2026
 
@@ -6117,7 +6127,8 @@ what changed.
 - **The r8 benchmark (A7-02).** `scripts/r8_benchmark.py` (`data`, then `predict`), which
   RESULTS and notebook 03 now cite in place of a lab-only log: the original computation,
   function by function, through the prediction notebook's own sample, folds and procedure.
-  Compared with a copy of the original; not rerun on real data.
+  Compared with the original: the copy compared is, byte for byte (SHA-256), the script
+  Longleaf job 5477801 ran and the log it wrote. Not rerun on real data.
 - **Saved outputs and run cells (A7-06, A7-13).** One saved output of `reliability.ipynb`
   held a home folder and a user name; that line now reads `<nilearn_data>/fsaverage`, the only
   output changed in the five notebooks (checked cell by cell), and the notebook builds
@@ -6243,14 +6254,18 @@ what changed.
   bounds, at 25 times one run's figures, failed in 5 of 60 runs with the lookups rounded
   otherwise, so each is ten times the largest figure seen, there and on OpenBLAS. The
   registrations do not use these maps; the migration figure's known warp moves fsaverage's
-  vertices 1.584712 degrees on average, against 1.584717 (published 1.58).
+  vertices 1.584712 degrees on average, against 1.584717 (published 1.58). On the tutorial
+  subject, run on Longleaf before and after (job 10941703), the figure's numbers are the
+  published ones both times: the carried warp 0.324 degree from the true one on the left
+  hemisphere and 0.33 over both, the map at r = 0.946 once moved and 0.996 once put back.
 - **A warp without its grid's digest warns (D5).** A hand-built warp without its turns or
   digest landed a median 14.8 degrees off on fs_LR, silently; it now warns, saying so, and
   `scripts/hcp_figures.py`'s three hand-built warps carry the bundled digest, as the proposal
   gave only one of them.
 - **align holds connectomes as stored and takes each root once (A3-06).** 242 arrays, three
-  subjects of them on ico4, are the same bits as before; on six synthetic subjects 6 square
-  roots, not 12, and a peak of 256.0 MB, not 295.6.
+  subjects of them on ico4, are the same bits as before, on the CPU and, on Longleaf, on an
+  L40S and a V100 GPU, where the root takes its float64 copy on the GPU; on six synthetic
+  subjects 6 square roots, not 12, and a peak of 256.0 MB, not 295.6.
 - **The template's stopping length (A3-03).** The steps stop at an absolute 0.005 radian,
   which leaves the eleven's template 0.0047 from their median and synthetic cohorts' 0.008 to
   0.012; the documents say so, and `align(template_tolerance=)` sets the length, the default
@@ -6263,6 +6278,49 @@ what changed.
   saying what to pass; no call in the repository makes either. The module docstring is 48
   lines, the reference's errors entries of item 7, which a numbering note keeps followable
   from older records.
+
+### On Longleaf, 26 November 2026
+
+The branch ran on Longleaf's CPUs and GPUs: GitHub's `main` (`d418cef`) cloned, the commits
+after it added from a bundle whose SHA-256 and commits were checked, at `9e381ad` (the low
+fixes) and at `79144ad` (A1-08). The logs are in
+`/work/users/x/y/xya/gpu-test-2026-11-26/logs`.
+
+- **The GPU (jobs 10932719 and 10932720).** On a V100 and an L40S, `tests/test_gpu.py`
+  passes 39 of 39. Item 28's probes pass on both: each route gives the same bits twice;
+  every registration the GPU tests compare lies at 1.2% to 6.0% of its allowance from the
+  CPU's, about as far as the CPU's own one-ulp twins; no point-search table stays on the
+  GPU; relocating a released subject's 1,607,482 endpoints sends none to the search of every
+  face; and on two released subjects the GPU picks the CPU's rotations bit for bit. ENCORE's
+  242 recorded arrays are the same bits on each GPU before and after the fixes (A3-06), and
+  ConSEAL's halved steps take the CPU's number of steps there (A4-04).
+- **The CPU (jobs 10932721 and 10942312).** `tests/reference/cpu_parity_probe.py`: the 95
+  arrays of ENCORE and ConSEAL are the same bits at `a7ee1bd`, before the low fixes, and at
+  `9e381ad`, after them. A3-06's 242 arrays are the same bits before and after on Longleaf's
+  CPU as on the Mac's.
+- **The suite on the released subjects.** At `79144ad`, 1,764 passed and 51 skipped, with one
+  error (job 10940784); at `9e381ad`, 1,759 passed, with the same error and one test failed
+  (job 10932721). Both are found and dealt with:
+  - Tier 4's `test_to_atlas_matches_parcellate_sc` reads the grid's areas from a
+    `sub-example_sc.h5` that an earlier `tools/import_legacy.py` imported in September, with
+    the streamline count recorded as "unrecorded"; M4 refuses that, as a count is a whole
+    number. The current tool records a number. Imported again by it, as VERIFICATION.md's
+    Tier 4 does, the file passes `sbci validate`, and Tier 4 passes 23 of 23 at `9e381ad`
+    and at `79144ad` (jobs 10940840 and 10940841), the discrete form's comparison with the
+    MATLAB through `tests/reference/reference_coupling.py`.
+  - `test_the_basis_is_found_from_the_environment_and_checked` failed: the basis files'
+    SHA-256 was kept by their size and modification time, and on a compute node's local disk
+    two back-to-back writes of the same size kept the same `st_mtime_ns` in 168 of 200 tries
+    (0 of 200 on `/work`, and on a Mac), so a damaged file written over an intact one inside
+    one tick of the file clock was taken for it. A file changed less than two seconds ago is
+    now hashed every time, as git treats a "racily clean" index entry, and a settled one is
+    hashed once and known by its size, its modification and change times and its inode. The
+    test failed in 11 of 20 runs on a compute node before and passed in 20 of 20 after (job
+    10940930); two new tests make the case on any disk (`f9cbeb1`).
+- **The review's check 10, A1-08's numbers, the migration figure and the r8 benchmark.**
+  ConSEAL's rotation search on the tutorial subject (A4-01 above), the discrete form's
+  numbers on the eleven (A1-08 above), the warp-migration figure's numbers before and after
+  A3-04, and the r8 benchmark's original, each in its entry above.
 
 ## Status
 
@@ -6310,7 +6368,9 @@ kernels' basis, the family-clustered test, the format's version and validator, t
 medial wall masked by default, and the seven medium fixes left: the reliability of a feature
 only the sessions move, the guestbook's one question, filesystems without file locks,
 notebook 03 without the prediction notebook beside it, the legacy SC's bandwidth, weighted
-streamlines not re-smoothed as unweighted, and ConSEAL's halved steps (item 42). What is left: a version of the
+streamlines not re-smoothed as unweighted, and ConSEAL's halved steps; then the low ones, area
+by area, and a run of all of it on Longleaf's CPUs and GPUs, which found the basis files'
+digests kept too long on a Linux disk (item 42). What is left: a version of the
 dataset whose README names
 the commit that holds the code now, and GitHub's removal of the commits before it (item 33,
 *The history*); the components' sex result, which sits at the edge of the threshold (item
