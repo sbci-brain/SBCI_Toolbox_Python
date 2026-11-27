@@ -414,6 +414,48 @@ def test_the_basis_is_found_from_the_environment_and_checked(tmp_path, monkeypat
         smoothing.find_basis()
 
 
+def test_a_rewrite_that_keeps_size_and_time_stamps_is_hashed_again(tmp_path):
+    """A basis file rewritten at its size within the file clock's tick kept its old digest.
+
+    Digests were kept by size and modification time. On a Linux node's local disk two
+    back-to-back writes of the same size had the same ``st_mtime_ns`` in 168 of 200 tries,
+    and ``find_basis`` took a damaged file for the intact one (the test above failed on
+    Longleaf). Putting the time stamp back with ``os.utime`` makes that case on any disk.
+    """
+    import hashlib
+    import os
+
+    from sbci import smoothing
+
+    path = tmp_path / smoothing.EIGENPAIR_FILES[1]
+    path.write_bytes(b"right basis")
+    before = path.stat()
+    assert smoothing._digest(path) == hashlib.sha256(b"right basis").hexdigest()
+    path.write_bytes(b"right basiz")  # the same size
+    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))  # and the same time stamp
+    assert path.stat().st_mtime_ns == before.st_mtime_ns
+    assert smoothing._digest(path) == hashlib.sha256(b"right basiz").hexdigest()
+
+
+def test_a_basis_file_is_hashed_once_while_unchanged_and_settled(tmp_path, monkeypatch):
+    """A file changed within the last two seconds is hashed each time; an older one, once."""
+    import time
+
+    from sbci import download, smoothing
+
+    path = tmp_path / smoothing.EIGENPAIR_FILES[0]
+    path.write_bytes(b"left basis")
+    hashed = []
+    read = download.sha256_of
+    monkeypatch.setattr(download, "sha256_of", lambda p: hashed.append(p) or read(p))
+    first = smoothing._digest(path)
+    assert smoothing._digest(path) == first and len(hashed) == 2  # changed just now
+    later = time.time_ns() + 5 * 10**9  # five seconds on, the file has settled
+    monkeypatch.setattr(time, "time_ns", lambda: later)
+    assert smoothing._digest(path) == smoothing._digest(path) == first
+    assert len(hashed) == 3  # hashed once more, then kept
+
+
 def test_a_damaged_basis_is_skipped_for_an_intact_one_further_on(tmp_path, monkeypatch):
     from sbci import smoothing
 

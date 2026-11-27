@@ -1723,9 +1723,14 @@ def _candidate_basis_directories():
     return candidates
 
 
+_SETTLED_NS = 2 * 10**9
+"""How long ago, in nanoseconds, a file must last have changed for :func:`_digest` to keep its
+digest: two seconds, more than any file clock's tick (FAT's is two seconds)."""
+
+
 @lru_cache(maxsize=8)
-def _file_digest(path: str, size: int, modified: int) -> str:
-    """SHA-256 of a file, kept while its size and time stamp stay the same."""
+def _file_digest(path: str, size: int, modified: int, changed: int, inode: int) -> str:
+    """SHA-256 of a file, kept while its size, time stamps and inode stay the same."""
     from pathlib import Path
 
     from .download import sha256_of
@@ -1734,9 +1739,26 @@ def _file_digest(path: str, size: int, modified: int) -> str:
 
 
 def _digest(path) -> str:
-    """SHA-256 of a basis file, read once while it is unchanged."""
+    """SHA-256 of a basis file, read once while it is unchanged.
+
+    A file's time stamps come from a clock that ticks: a Linux filesystem's every few
+    milliseconds, so two writes of the same size inside one tick leave the same size and
+    times (168 of 200 back-to-back rewrites did on a Longleaf node's local disk). A file
+    changed less than :data:`_SETTLED_NS` ago is therefore hashed every time; one that
+    has settled is hashed once and known by its size, its modification and change times
+    and its inode, since any later write, or ``os.utime``, moves its change time past the
+    one kept.
+    """
+    import time
+
     status = path.stat()
-    return _file_digest(str(path), status.st_size, status.st_mtime_ns)
+    if time.time_ns() - max(status.st_mtime_ns, status.st_ctime_ns) < _SETTLED_NS:
+        from .download import sha256_of
+
+        return sha256_of(path)
+    return _file_digest(
+        str(path), status.st_size, status.st_mtime_ns, status.st_ctime_ns, status.st_ino
+    )
 
 
 def _basis_problem(path) -> str | None:
