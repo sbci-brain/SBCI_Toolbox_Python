@@ -1063,8 +1063,25 @@ def test_the_m1_fields_at_a_pole_are_the_gradient_of_a_smooth_function(degree):
     assert np.abs(gradient[:, [0, *range(3, 2 * degree + 1)]]).max() <= tolerance
 
 
+def _faithful_cos(exact_cos):
+    """``cos`` as a faithfully rounded one may give it: the double beside +-1 off the axis.
+
+    Where the cosine of a point off the axis (``sin`` not zero) rounds to +1 or -1, it
+    returns the other double around the true value, ``+-(1 - 2^-53)``, which a faithful
+    rounding allows; CI's numpy 1.24.0 gave that at 1e-9 from the south pole.
+    """
+
+    def cos(x):
+        value = exact_cos(x)
+        nudge = (np.abs(value) == 1.0) & (np.sin(x) != 0.0)
+        return np.where(nudge, value - np.sign(value) * 2.0**-53, value)
+
+    return cos
+
+
+@pytest.mark.parametrize("cosine", ["numpy", "faithful"])
 @pytest.mark.parametrize("degree", [1, 6, 15])
-def test_the_phi_component_is_right_at_any_distance_from_the_axis(degree):
+def test_the_phi_component_is_right_at_any_distance_from_the_axis(degree, cosine, monkeypatch):
     """Near the axis ``P_l^1 / sin(theta)`` loses digits to ``cos(theta)`` rounding towards 1.
 
     Checked against ``P~_l^1 / sin = -N P_l'(cos)`` and ``P~_l^2 / sin =
@@ -1072,13 +1089,23 @@ def test_the_phi_component_is_right_at_any_distance_from_the_axis(degree):
     ``m = 1`` 2e-8 from the axis, and the reference's clamp 90% off 1e-6
     from it, so within 1e-5 the ``m = 1`` term is the limit instead. Just
     outside, the quotient is good to about 1e-6, ``eps / sin(theta)^2``.
+
+    ``faithful`` gives the harmonics a cosine that rounds to the double beside
+    +-1 next to the axis, as CI's numpy 1.24.0 did at 1e-9 from the south
+    pole. Without :func:`sbci.alignment._axis_cosine` the ``m = 2`` term came
+    out 222 times its size there, and at the pole itself, where ``sin`` is
+    1.2e-16, larger than anywhere else.
     """
     from numpy.polynomial.legendre import Legendre
     from scipy.special import factorial
 
     distance = np.array([0.0, 1e-9, 2e-8, 1e-7, 1e-6, 9e-6, 1.1e-5, 1e-4, 1e-2, 0.5])
     theta = np.concatenate([distance, np.pi - distance])
+    if cosine == "faithful":
+        monkeypatch.setattr(np, "cos", _faithful_cos(np.cos))
+        assert np.cos(np.pi - 1e-9) == -1.0 + 2.0**-53  # what CI's numpy 1.24.0 gave
     gradient, _ = _harmonic_derivatives(degree, theta, np.zeros_like(theta))
+    monkeypatch.undo()
     # at phi = 0 the sine slot 2m carries m P~_l^m / sin(theta) as its phi-component
     for m, tolerance in ((1, 1e-5), (2, 1e-6)):
         if m > degree:

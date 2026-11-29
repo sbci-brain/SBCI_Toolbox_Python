@@ -6238,7 +6238,8 @@ what changed.
 - **CI (A6-18).** The job that downloads with the terms accepted runs in this repository
   alone, on its pushes and its own branches' pull requests -- the proposal's guard still ran it
   in a fork whose owner enabled workflows. CI gains a Python 3.11 row and a job on the
-  declared minimum versions, which passes here on Python 3.10; neither has run on GitHub yet.
+  declared minimum versions, which passed here on Python 3.10. On GitHub the job's first run
+  failed one ConSEAL test, by a cosine one bit from -1 (*On GitHub's CI* below).
 
 #### ENCORE's maps and templates, ConSEAL's documents and refusals (A3-03, A3-04, A3-05, A3-06, D5, A4-06 to A4-09, A4's notes)
 
@@ -6322,6 +6323,39 @@ fixes) and at `79144ad` (A1-08). The logs are in
   numbers on the eleven (A1-08 above), the warp-migration figure's numbers before and after
   A3-04, and the r8 benchmark's original, each in its entry above.
 
+### On GitHub's CI, 29 November 2026
+
+The branch's first run on GitHub, on pull request #4, passed nine of its ten jobs. The tenth,
+A6-18's job on the declared minimum versions (Python 3.10, numpy 1.24.0 and SciPy 1.10.0 on an
+x86-64 Ubuntu runner), passed 1,738 tests and failed
+`test_the_phi_component_is_right_at_any_distance_from_the_axis` at degrees 6 and 15. At 1e-9
+from the south pole, the `m = 2` term of the tangent basis came out 222 times its size: 2.3e-6
+where the test allows 2.1e-6, and 2.1e-5 where it allows 1.2e-6.
+
+- **Why.** That numpy's float64 `cos` gave `-1 + 2^-53` for `cos(pi - 1e-9)`, the double next
+  to the correctly rounded -1. A faithful rounding may do that, one unit in the last place off.
+  `_harmonic_derivatives` divides `P_l^2(cos(theta))` by `sin(theta)`, which multiplies that
+  last bit by `1 / sin(theta)`. With that cosine, both printed values come out to every digit
+  shown, and the 222 is `2^-52 / sin(pi - 1e-9)^2`. The test and the two functions are
+  unchanged since the first commit, so `main`'s code fails the new job the same way.
+- **The fix (`_axis_cosine`).** Within 1e-8 of the axis, `1 - |cos(theta)|` is under half the
+  spacing of the doubles below 1. There the Legendre functions now get exactly +1 or -1, the
+  correctly rounded cosine. Wherever `cos` already rounds correctly, this is `np.cos`, bit
+  for bit. On the Mac, the tangent bases and their Laplacians are the same bits before and
+  after on 48 grids:
+  - ConSEAL's unrotated hemispheres at orders 6, 15 and 30, whose pole vertices have `theta`
+    0 and pi exactly;
+  - the hemispheres turned off the poles as ENCORE turns them;
+  - twenty random turns.
+- **The test** now also runs with a cosine that gives the double beside +-1 next to the axis,
+  as that numpy did. On the code before the fix it fails at degrees 6 and 15. At the pole
+  itself, where `sin` is 1.2e-16, the `m = 2` term reached 18.9 and 170. After the fix it
+  passes.
+- **Nothing recorded moves.** The fix acts only within 1e-8 of the axis, and there only where
+  `cos` is not ±1 already. ENCORE turns its grids clear of the axis. ConSEAL's pole vertices
+  sit at 0 and pi exactly, where the `cos` of the Mac, of Longleaf and of this CI job gives
+  ±1: the test's pole cases pass on each.
+
 ## Status
 
 All seven ports are done and verified, and the reviews of 5 to 7 October
@@ -6370,7 +6404,9 @@ only the sessions move, the guestbook's one question, filesystems without file l
 notebook 03 without the prediction notebook beside it, the legacy SC's bandwidth, weighted
 streamlines not re-smoothed as unweighted, and ConSEAL's halved steps; then the low ones, area
 by area, and a run of all of it on Longleaf's CPUs and GPUs, which found the basis files'
-digests kept too long on a Linux disk (item 42). What is left: a version of the
+digests kept too long on a Linux disk, and GitHub's first run of the job on the declared
+minimum versions, which found a cosine one bit from -1 beside the south pole (item 42). What
+is left: a version of the
 dataset whose README names
 the commit that holds the code now, and GitHub's removal of the commits before it (item 33,
 *The history*); the components' sex result, which sits at the edge of the threshold (item

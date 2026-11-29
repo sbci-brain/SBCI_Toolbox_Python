@@ -190,6 +190,28 @@ def voronoi_areas(vertices, faces):
 
 # --- spherical harmonic tangent basis --------------------------------------
 
+_AXIS = 1e-8
+"""The sine of the colatitude below which ``cos(theta)`` rounds to exactly +1 or -1.
+
+There ``1 - |cos(theta)| = sin(theta)^2 / (1 + |cos(theta)|)`` is below 5.1e-17, under half
+the spacing of the doubles just below 1 (2^-54, 5.55e-17)."""
+
+
+def _axis_cosine(colatitude):
+    """``cos(colatitude)``, exactly +1 or -1 within :data:`_AXIS` of the axis.
+
+    That is the correctly rounded cosine there, but a cosine need only be faithfully rounded:
+    numpy 1.24.0's float64 ``cos``, on the x86-64 machine CI tests the declared minimum
+    versions on, gave the double next to -1 at 1e-9 from the south pole.
+    :func:`_harmonic_derivatives` divides ``P_l^m(cos(theta))`` by ``sin(theta)``, which
+    multiplies that last bit by ``1 / sin(theta)``: the ``m = 2`` term came out 222 times its
+    size there, off by 1.7e-5 of the field's largest value at degree 15. With +-1 the term is
+    zero there, off by no more than its own size. Wherever ``cos`` rounds correctly this is
+    ``np.cos``, bit for bit.
+    """
+    cosine = np.cos(colatitude)
+    return np.where(np.abs(np.sin(colatitude)) < _AXIS, np.sign(cosine), cosine)
+
 
 def _legendre_derivatives(degree, colatitude):
     """``(ddP, dP, P)`` for one degree, carrying the harmonic normalization.
@@ -212,9 +234,8 @@ def _legendre_derivatives(degree, colatitude):
     lower = np.sqrt((degree + order) * (degree - order + 1))
     upper = np.sqrt((degree - order) * (degree + order + 1))
 
-    values = normalization * np.stack(
-        [lpmv(m, degree, np.cos(colatitude)) for m in range(degree + 1)]
-    )
+    cosine = _axis_cosine(colatitude)
+    values = normalization * np.stack([lpmv(m, degree, cosine) for m in range(degree + 1)])
     if degree == 0:
         zero = np.zeros_like(values)
         return zero, zero, values
@@ -245,11 +266,12 @@ def _harmonic_derivatives(degree, theta, phi):
     there (degree 15); the quotient itself loses digits as ``cos(theta)``
     rounds towards 1 -- about ``eps / sin(theta)^2``, 5% at 2e-8 from the
     axis. Above ``m = 1`` the quotient stays accurate, and is zero on the
-    axis. The reference divides by ``max(sin(theta), 1e-5)`` instead, which
-    zeroes the phi-component on the axis, so at a pole with ``phi = pi`` (or
-    0) every ``m = 1`` sine field vanishes while its cosine partner keeps its
-    full size. Further than ``1e-5`` from the axis the two are the same
-    arithmetic.
+    axis, as the cosine is exactly +1 or -1 within 1e-8 of it
+    (:func:`_axis_cosine`). The reference divides by ``max(sin(theta), 1e-5)``
+    instead, which zeroes the phi-component on the axis, so at a pole with
+    ``phi = pi`` (or 0) every ``m = 1`` sine field vanishes while its cosine
+    partner keeps its full size. Further than ``1e-5`` from the axis the two
+    are the same arithmetic.
     """
     theta = np.asarray(theta, dtype=np.float64).ravel()
     phi = np.asarray(phi, dtype=np.float64).ravel()
