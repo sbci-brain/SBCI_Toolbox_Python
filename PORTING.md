@@ -6173,7 +6173,7 @@ what changed.
   by 0.032. On the eleven released subjects, subject A's Desikan-level mean goes from 0.364
   to 0.365, and the subjects' means from 0.329-0.421 to 0.328-0.421 (0.271 to 0.370 with
   SC's mass, either way); USAGE.md and notebook 02 now say so. The notebook was not re-run,
-  because its download cell accepts the HCP terms. Instead the lines of its cells 8 and 11
+  because its download cell then accepted the HCP terms (F1, below). Instead the lines of its cells 8 and 11
   were run on the same 22 files, each checked against the package's index by SHA-256, after
   the old form had printed every saved number (Longleaf job 10932970). Only those two lines of
   saved output change; every figure and every other output is the same. The region form pooled label 0 -- the medial wall and the
@@ -6356,6 +6356,45 @@ where the test allows 2.1e-6, and 2.1e-5 where it allows 1.2e-6.
   sit at 0 and pi exactly, where the `cos` of the Mac, of Longleaf and of this CI job gives
   ±1: the test's pole cases pass on each.
 
+### Only a person accepts the HCP's terms (F1), 30 November 2026
+
+- **The problem.** Lines a reader copies accepted the WU-Minn HCP terms for whoever ran them.
+  The README's Python quick start and notebooks 01 and 02 passed `accept_terms=True`, and
+  VERIFICATION's cohort check passed `--accept-terms`. With `SBCI_DOWNLOAD=1`, the
+  five-minute test passed the flag itself, in a configuration of its own. The refusals ended
+  "or, having read them, pass --accept-terms", which an automated assistant would simply do.
+- **The fix.**
+  - Both refusals, the command's without a terminal and `TermsNotAccepted`, now say three
+    things. A person accepts the terms once on the machine, by running `sbci download hcp-ya`
+    in a terminal and typing I agree. A script that person has authorized may pass the switch
+    (`--accept-terms`, or `accept_terms=True` in Python). An automated assistant must stop
+    and ask the person. The prompt says so too, above the question, and so do the help of
+    `--accept-terms` and the documentation of `accept_terms()` and `fetch_cohort`.
+  - The README's quick start begins in the shell, whose download shows the terms and asks.
+    Its Python block passes no flag and checks the same files again.
+  - Notebooks 01 and 02 pass no flag. Their text, and notebooks/README.md, say that a person
+    accepts the terms first, in a terminal; where nobody has, their download line stops with
+    the refusal before fetching anything. Only five cells' sources change. Every saved output
+    stays, since the run they record found the files present and printed nothing of the
+    flag. Notebook 01's listing now differs from the paper's printed one by that flag, and
+    says so.
+  - VERIFICATION's cohort check passes no flag. The five-minute test accepts nothing: with
+    `SBCI_DOWNLOAD=1` it needs the terms accepted on the machine already, and otherwise fails
+    with the refusal before downloading. CI's `five-minute-start` job records them first, in
+    a step of its own, as the repository's maintainers authorized, and then runs the test.
+  - The README, USAGE and VERIFICATION still describe the switch in prose, and whom it is for.
+- **Checked.** With an empty configuration and a proxy on a closed port, so that nothing
+  could be accepted or fetched:
+  - the review's three checks fail on `a5597ae` and pass after. The README check's offline
+    route (C1-10) is a separate item, and still fails.
+  - Nine tests fail on `a5597ae` and pass after: both refusals and the prompt
+    (`tests/test_download.py`); each notebook's code, and 01's and 02's download line
+    (`tests/test_notebook_cells.py`); each user page's code blocks (`tests/test_documents.py`,
+    new); and CI's step before the test (`tests/test_packaging.py`).
+  - The five-minute test with `SBCI_DOWNLOAD=1` and no acceptance fails with the refusal,
+    recording and fetching nothing. Its download with the terms accepted runs in CI, on the
+    pull request.
+
 ## Status
 
 All seven ports are done and verified, and the reviews of 5 to 7 October
@@ -6405,7 +6444,8 @@ notebook 03 without the prediction notebook beside it, the legacy SC's bandwidth
 streamlines not re-smoothed as unweighted, and ConSEAL's halved steps; then the low ones, area
 by area, and a run of all of it on Longleaf's CPUs and GPUs, which found the basis files'
 digests kept too long on a Linux disk, and GitHub's first run of the job on the declared
-minimum versions, which found a cosine one bit from -1 beside the south pole (item 42). What
+minimum versions, which found a cosine one bit from -1 beside the south pole; and only a
+person accepts the HCP's terms now, no line a reader copies doing it for them (item 42). What
 is left: a version of the
 dataset whose README names
 the commit that holds the code now, and GitHub's removal of the commits before it (item 33,

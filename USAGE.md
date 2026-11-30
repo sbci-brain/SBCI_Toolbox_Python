@@ -119,13 +119,15 @@ the lab first released on Google Drive.
 The data are the WU-Minn Human Connectome Project's, redistributed under its
 [Open Access Data Use Terms](https://www.humanconnectome.org/study/hcp-young-adult/document/wu-minn-hcp-consortium-open-access-data-use-terms).
 The first download on a machine shows them in the terminal, word for word as
-`DATA_USE.txt` gives them, with that link, and asks you to type `I agree`. The
-answer is kept in `accepted_terms.json` under `$SBCI_CONFIG_DIR` if it is set,
-else under `$XDG_CONFIG_HOME/sbci`, else under `~/.config/sbci`, with the
-SHA-256 of the words shown, and asked for again only if the terms change. A
-script, or a machine with no terminal, passes `--accept-terms`
-(`accept_terms=True` in Python), having read them; the download then says
-where it recorded the acceptance.
+`DATA_USE.txt` gives them, with that link, and asks you to type `I agree`: a
+person accepts them, once a machine. The answer is kept in
+`accepted_terms.json` under `$SBCI_CONFIG_DIR` if it is set, else under
+`$XDG_CONFIG_HOME/sbci`, else under `~/.config/sbci`, with the SHA-256 of the
+words shown, and asked for again only if the terms change. `--accept-terms`
+(`accept_terms=True` in Python) is for a script that person has authorized,
+on a machine with no terminal, say; the download then says where it recorded
+the acceptance. An automated assistant never passes it for a person, but stops
+and asks.
 Every download writes `DATA_USE.txt` beside the files, with the
 acknowledgment a publication must carry and the dataset's citation, and
 `manifest.csv`, with each subject's sex and the HCP's open-access age band
@@ -1914,8 +1916,8 @@ The common cases:
 | `sbci.load(path)` with metadata outside the format's values | `MetadataError` naming the key | an unknown kernel, a bandwidth that is not positive, a key of the other modality, a version that is not MAJOR.MINOR.PATCH |
 | `find_basis()` finding damaged toolkit files | `MissingDataError` naming them and `sbci basis --force` | their SHA-256 is not the pinned one |
 | `sbci download nonesuch` | exit status 1: `error: cohort must be one of ('hcp-ya',), got 'nonesuch'` | only the young adult cohort is released |
-| `sbci download hcp-ya` in a script, the terms not yet accepted on the machine | exit status 1: `error: the hcp-ya files come under the WU-Minn HCP Consortium Open Access Data Use Terms (<URL>), which must be accepted once on this machine before downloading: ...; the acceptance is recorded in <path>` | the data come under the HCP's terms; run it once in a terminal, or add `--accept-terms` having read them |
-| `fetch_cohort(...)`, the terms not yet accepted | `sbci.download.TermsNotAccepted`, a `RuntimeError`, with the same words, naming `accept_terms=True` | as above |
+| `sbci download hcp-ya` in a script, the terms not yet accepted on the machine | exit status 1: `error: the hcp-ya files come under the WU-Minn HCP Consortium Open Access Data Use Terms (<URL>). A person must accept them once on this machine: ...; the acceptance is then recorded in <path>. ...` | a person runs `sbci download hcp-ya` in a terminal and types I agree; a script that person has authorized may pass `--accept-terms`; an automated assistant stops and asks |
+| `fetch_cohort(...)`, the terms not yet accepted | `sbci.download.TermsNotAccepted`, a `RuntimeError`, with the same words, naming `accept_terms=True` for a script the person has authorized | as above |
 | `sbci.load("x.dconn.nii")` | `InvalidFileError`: an exchange file, which the package writes but does not read | the resampling to fsLR-32k is many-to-one; load the `.h5` |
 | `sbci.load_atlas("Shaefer200")` | `sbci.atlas.UnknownAtlasError`, naming the three closest atlas names | atlas names are looked up, and a typo should not read as "no such atlas" |
 | `sc.coupling(fc, labels=...)` without `scope="region"` | `ValueError`: labels= goes with scope='region' | the other scopes have no regions |

@@ -1,10 +1,12 @@
 """The notebooks' code where it was fixed, run here cell by cell on no data, and their outputs.
 
-03 runs past section 5 without prediction.ipynb beside it (A7-04), its fresh fit counts
-cores where os.sched_getaffinity is missing (A7-12), and its section 7 runs when no
-intracranial volume is implausible. No saved output holds a home folder (A7-06), and every
-notebook ends with a run-information cell, saved empty, that prints sbci's version and
-commit, Python and the date, and no path (A7-13).
+No notebook accepts the HCP's terms, and 01's and 02's download line stops with the
+package's refusal where no person has accepted them (F1). 03 runs past section 5 without
+prediction.ipynb beside it (A7-04), its fresh fit counts cores where os.sched_getaffinity
+is missing (A7-12), and its section 7 runs when no intracranial volume is implausible. No
+saved output holds a home folder (A7-06), and every notebook ends with a run-information
+cell, saved empty, that prints sbci's version and commit, Python and the date, and no path
+(A7-13).
 """
 
 import base64
@@ -29,6 +31,48 @@ def code(name):
     """The source of each code cell of ``notebooks/<name>.ipynb``, in order."""
     book = json.loads((NOTEBOOKS / f"{name}.ipynb").read_text(encoding="utf-8"))
     return ["".join(c["source"]) for c in book["cells"] if c["cell_type"] == "code"]
+
+
+#: What accepts the HCP's terms in code: the switch, in Python or on a command line, or a call.
+ACCEPTS_TERMS = re.compile(r"accept_terms\s*=\s*True|--accept-terms|\baccept_terms\(")
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_no_notebook_accepts_the_hcp_terms(name):
+    """01 and 02 passed accept_terms=True, accepting the terms for whoever ran them (F1)."""
+    lines = [line.strip() for text in code(name) for line in text.splitlines()]
+    assert [line for line in lines if ACCEPTS_TERMS.search(line)] == []
+
+
+@pytest.mark.parametrize("name", ["01_explore", "02_coupling"])
+def test_the_download_line_stops_where_no_person_has_accepted_the_terms(
+    name, tmp_path, monkeypatch
+):
+    """Run as the notebook runs it, the line stops with the package's refusal (F1).
+
+    It runs in a folder of its own, with a configuration that holds no acceptance, and only
+    once it is seen to accept nothing; the fetcher it is given fails the test if a single
+    file is asked for, and with a fetcher nothing reaches the network.
+    """
+    from sbci import download
+
+    line = next(
+        x for text in code(name) for x in text.splitlines() if x.startswith("paths = fetch_cohort(")
+    )
+    assert "accept_terms" not in line
+    monkeypatch.setenv("SBCI_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.chdir(tmp_path)
+    assert not download.terms_accepted("hcp-ya")
+
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("a file was asked for")
+
+    def fetch_cohort(*args, **kwargs):
+        return download.fetch_cohort(*args, fetcher=forbidden, **kwargs)
+
+    with pytest.raises(download.TermsNotAccepted, match="A person must accept them"):
+        exec(line, {"fetch_cohort": fetch_cohort})
+    assert not (tmp_path / "hcp-ya").exists() and not (tmp_path / "config").exists()
 
 
 def test_cohort_runs_past_section_5_without_prediction_beside_it(tmp_path, monkeypatch):

@@ -13,8 +13,16 @@ and jupyter:
 ```bash
 pip install "sbci[notebooks] @ git+https://github.com/sbci-brain/SBCI_Toolbox_Python.git"
 mkdir -p ~/sbci-run && cp notebooks/01_explore.ipynb ~/sbci-run/ && cd ~/sbci-run
+sbci download hcp-ya --out hcp-ya   # the eleven, 1 GB; the first time, shows the HCP's terms and asks you to type I agree
 jupyter nbconvert --to notebook --execute --inplace 01_explore.ipynb
 ```
+
+The HCP's data use terms come first. The download line, run by a person in a
+terminal in the folder the notebook will run in, shows them and asks, once a
+machine, then fetches the eleven subjects where the first two notebooks look.
+The notebooks accept nothing themselves: where the terms have not been
+accepted, their first download stops with the package's own refusal,
+`TermsNotAccepted`, before fetching anything.
 
 Execute a copy in a folder of its own, as above: a notebook runs where it sits, and
 the first two write there, the eleven subjects' files (1 GB, into `hcp-ya/`) and the
@@ -38,7 +46,7 @@ first cell, as 02 and 03 do.
 
 | Notebook | What it asks | What it reads | Run |
 | --- | --- | --- | --- |
-| [01_explore.ipynb](01_explore.ipynb) | The paper's Example 1: what one subject's continuous SC holds; a seed profile, and how smoothing makes it repeat across two halves of the streamlines; the Desikan and Schaefer-200 matrices as mass and as mean, and what one regional entry gathers; a map exported for Workbench; and the matrices at a second bandwidth | the eleven example subjects, through `fetch_cohort` as the paper's listing calls it | 2.6 minutes on 8 cores, 2.6 GB |
+| [01_explore.ipynb](01_explore.ipynb) | The paper's Example 1: what one subject's continuous SC holds; a seed profile, and how smoothing makes it repeat across two halves of the streamlines; the Desikan and Schaefer-200 matrices as mass and as mean, and what one regional entry gathers; a map exported for Workbench; and the matrices at a second bandwidth | the eleven example subjects, through `fetch_cohort` as the paper's listing calls it, without its `accept_terms=True` | 2.6 minutes on 8 cores, 2.6 GB |
 | [02_coupling.ipynb](02_coupling.ipynb) | The paper's Example 2: one vertex's SC and FC profiles; coupling in its three forms; the eleven's map, where it is highest and lowest, and how alike their maps are; the pattern inside the precentral gyrus; how much of the cingulate's low coupling is nearness to the medial wall; and coupling with negative FC set to zero and with FC rebuilt without global signal regression | the eleven, through `fetch_cohort`, and for its last check their FC rebuilt without global signal regression (`tools/build_hcp_fc.py`), which it skips without | 2.7 minutes on 4 cores, 5.1 GB |
 | [03_cohort.ipynb](03_cohort.ipynb) | The paper's Example 3: the 943 young adults with a fluid-intelligence score; a rank-20 functional PCA, and sex and fluid intelligence on its components and at every vertex, families as clusters; the results in Desikan terms; graph measures and a network-based statistic with whole-family sign flips; and the sensitivity checks | the cohort's SC; the rank-20 fit `scripts/hcp_figures.py --full-cohort` saves; `scripts/cohort_data.py`'s strengths and region matrices; the open-access traits, head size and head motion; a table of families, restricted HCP data kept outside the repository | 11.4 minutes on 8 cores, 1.5 GB, with the saved fit (a fresh fit takes four to five and a half hours) |
 | [reliability.ipynb](reliability.ipynb) | How far a continuous connectome repeats: FC across two days (100 young adults), coupling across days, SC across two halves of its streamlines at three bandwidths (30), component scores, and alignment's own noise, with Schaefer-200 regions beside them for identification and single connections | each day's FC (`tools/build_hcp_fc.py --session`), the cohort's SC, and `scripts/reliability_data.py`'s halves, components and alignments; a table of families, restricted HCP data kept outside the repository | about 17 minutes on 8 cores, 37 GB |

@@ -66,22 +66,28 @@ need CuPy and a CUDA GPU (Tier 3); and without the plotting and render extras th
 figure tests in `tests/test_surface.py`, `test_plot_mesh.py` and
 `test_render.py` skip as well (CI's test matrix, with the plotting extra and
 not the render one, skips 76: the 74 and the two PyVista tests). With a network
-connection, two more checks run on the released young adults:
+connection, and the HCP's data use terms accepted on the machine by a person
+(at the prompt of `sbci download hcp-ya`, in a terminal), two more checks run
+on the released young adults:
 
 ```bash
 SBCI_DOWNLOAD=1 python -m pytest tests/test_five_minute_start.py   # the brief's acceptance lines on sub-100307, 90 MB
-python scripts/check_hcp_ya.py --out hcp-ya --accept-terms          # all eleven, the main methods; under ten minutes on four cores
+python scripts/check_hcp_ya.py --out hcp-ya                         # all eleven, the main methods; under ten minutes on four cores
 ```
 
 The first is the acceptance criterion, which CI's `five-minute-start` job
 also runs from a blank environment on every push to main and every pull
-request from the repository's own branches, never for a fork. The second downloads the
+request from the repository's own branches, never for a fork; a step of its
+own first records the terms as accepted there, as the repository's
+maintainers authorized. The second downloads the
 cohort as a user would, checks every file against its digest, and runs
 parcellation, seeds, smoothing, a surface figure, ENCORE, ConSEAL,
 `migrate_warp`, `reduce` and `local_test` on it, stopping at the first check
-that fails. `--accept-terms` accepts the HCP's data use terms for the machine,
-which is for someone who has read them; without it, a machine that has not
-accepted them stops at the download.
+that fails. Neither accepts the terms: on a machine where no person has
+accepted them, both stop at the download with the package's refusal.
+`check_hcp_ya.py --accept-terms` records them as accepted for whoever runs
+it, so it is for a script that a person who has read them has authorized; an
+automated assistant never passes it, but stops and asks.
 
 ### Checks worth reading rather than just running
 

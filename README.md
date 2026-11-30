@@ -35,15 +35,26 @@ On UNC's Longleaf cluster, `scripts/setup_longleaf.sh` builds the environment
 ## Quick start
 
 One real subject is 90 MB away, on UNC Dataverse. The data come under the
-HCP's [Open Access Data Use Terms](https://www.humanconnectome.org/study/hcp-young-adult/document/wu-minn-hcp-consortium-open-access-data-use-terms),
-which a machine accepts once; the package fetches the subject, verifies it,
-and writes the terms beside it:
+HCP's [Open Access Data Use Terms](https://www.humanconnectome.org/study/hcp-young-adult/document/wu-minn-hcp-consortium-open-access-data-use-terms).
+A person accepts them, once on a machine, and the machine keeps the record:
+the first download, run in a terminal, shows the terms and asks you to type
+`I agree`. Start in the shell:
+
+```bash
+sbci download hcp-ya --subject 100307 --out hcp-ya   # 90 MB; the first time, shows the HCP's terms and asks you to type I agree
+sbci info hcp-ya/sub-100307_sc.h5                    # what it holds
+sbci validate hcp-ya/sub-100307_sc.h5                # thirteen checks, all should pass
+sbci atlases --match Yeo                             # the bundled atlases
+```
+
+The download checks every file against its SHA-256 and writes the terms
+beside the files, as `DATA_USE.txt`. Then, in Python:
 
 ```python
 import sbci
 from sbci.download import fetch_cohort
 
-sc_path, fc_path = fetch_cohort(out="hcp-ya", subjects=["100307"], accept_terms=True)   # once; verified
+sc_path, fc_path = fetch_cohort(out="hcp-ya", subjects=["100307"])   # the files above, checked again
 sc = sbci.load(sc_path)                  # structural connectome, with the endpoints of its 803,741 streamlines
 fc = sbci.load(fc_path)                  # functional connectome, from the HCP's resting state
 sc.to_atlas("Schaefer200").shape        # (200, 200)
@@ -53,14 +64,8 @@ sbci.save_map(sc.seed(vertex=1234), "seed.dscalar.nii")   # for Workbench; .func
 sc.smooth(kernel="shk", mask_medial_wall=True)     # re-smooths from the stored endpoints
 ```
 
-Or from the shell:
-
-```bash
-sbci download hcp-ya --subject 100307   # sub-100307_sc.h5 and _fc.h5, 90 MB; the first asks you to accept the terms
-sbci info sub-100307_sc.h5              # what it holds
-sbci validate sub-100307_sc.h5          # thirteen checks, all should pass
-sbci atlases --match Yeo                # the bundled atlases
-```
+Called this way, `fetch_cohort` accepts nothing: where the terms have not
+been accepted, it stops and says how a person accepts them.
 
 Without network access, `sbci example` writes a synthetic connectome on the
 real grid to try the calls on; nothing in the documents is drawn from it.
@@ -116,9 +121,11 @@ sbci download hcp-ya --list                  # their ids, sex, age band and size
 The data are the WU-Minn Human Connectome Project's, redistributed under its
 [Open Access Data Use Terms](https://www.humanconnectome.org/study/hcp-young-adult/document/wu-minn-hcp-consortium-open-access-data-use-terms).
 The first download on a machine shows them and asks you to type "I agree"
-(`--accept-terms` in a script, `accept_terms=True` in Python, having read
-them), and every download writes `DATA_USE.txt` beside the files, with the
-acknowledgment a publication must carry and the dataset's citation.
+(a person accepts them once a machine; `--accept-terms` and
+`accept_terms=True` are for a script that person has authorized, and an
+automated assistant stops and asks), and every download writes `DATA_USE.txt`
+beside the files, with the acknowledgment a publication must carry and the
+dataset's citation.
 `manifest.csv` beside them gives each subject's sex and HCP age band, never an
 exact age. [docs/RESULTS.md](docs/RESULTS.md) analyses all 946;
 `tools/build_hcp_cohort.py` and `tools/build_hcp_fc.py` build the files from
