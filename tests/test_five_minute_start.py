@@ -16,9 +16,12 @@ repository since the package is not on PyPI:
 The subject is the first of the tutorial's eleven HCP Young Adult subjects, of
 the 946 on UNC Dataverse. The download is 90 MB, the subject's SC and FC, so the
 test runs only when asked: set ``SBCI_HCP_DIR`` to a directory that already holds
-the file, or ``SBCI_DOWNLOAD=1`` to run the download line itself in a temporary
-directory, with ``--accept-terms``: a test has no one to type "I agree" at the
-prompt a person meets the first time.
+the file, or ``SBCI_DOWNLOAD=1`` to run the download line itself, as written, in a
+temporary directory. The test accepts nothing: the HCP's data use terms must have
+been accepted on the machine already, by a person at the prompt of
+``sbci download hcp-ya`` in a terminal (CI records them in a step of its own, as
+the repository's maintainers authorized), and without that it fails with the
+package's refusal before downloading anything.
 Otherwise it skips. The export line is left out: it writes 16.9 GB, and
 ``scripts/write_exchange_file.py`` checks it end to end.
 """
@@ -43,22 +46,18 @@ def tutorial_dir(tmp_path_factory):
     if local and (Path(local) / TUTORIAL).exists():
         return Path(local)
     if os.environ.get("SBCI_DOWNLOAD") == "1":
+        from sbci import download
         from sbci.cli import main
 
+        if not download.terms_accepted("hcp-ya"):  # a person accepts them; the test does not
+            pytest.fail(f"SBCI_DOWNLOAD=1, but {download.terms_refusal('hcp-ya')}")
         where = tmp_path_factory.mktemp("brief")
         previous = os.getcwd()
         os.chdir(where)
-        config = os.environ.get("SBCI_CONFIG_DIR")
-        os.environ["SBCI_CONFIG_DIR"] = str(where / "config")  # the terms recorded here, not in ~
         try:
-            # the brief's line, the HCP's terms accepted as a script accepts them
-            assert main(["download", "hcp-ya", "--subject", SUBJECT, "--accept-terms"]) == 0
+            assert main(["download", "hcp-ya", "--subject", SUBJECT]) == 0  # the brief's line
         finally:
             os.chdir(previous)
-            if config is None:
-                del os.environ["SBCI_CONFIG_DIR"]
-            else:
-                os.environ["SBCI_CONFIG_DIR"] = config
         assert (where / TUTORIAL).exists() and (where / "DATA_USE.txt").exists()
         return where
     pytest.skip("set SBCI_HCP_DIR to a directory holding sub-100307_sc.h5, or SBCI_DOWNLOAD=1")

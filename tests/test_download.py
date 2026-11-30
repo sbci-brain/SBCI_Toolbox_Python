@@ -1461,9 +1461,50 @@ def test_the_refusal_says_where_to_read_the_terms_and_where_they_are_kept(
     for refusal in (said, " ".join(str(raised.value).split())):
         assert f"({download.TERMS_URL})" in refusal  # where to read them
         assert f"recorded in {config / download.TERMS_RECORD}" in refusal  # where they go
-        assert "run `sbci download hcp-ya` in a terminal" in refusal  # the whole command
+        assert "run `sbci download hcp-ya` yourself in a terminal" in refusal  # the command
     assert not calls and not (tmp_path / "out").exists()
     assert not (config / download.TERMS_RECORD).exists()
+
+
+def test_a_person_accepts_the_terms_and_an_assistant_stops_and_asks(
+    tmp_path, monkeypatch, config, capsys
+):
+    """Both refusals ended "or, having read them, pass --accept-terms", which an agent does (F1).
+
+    The command's refusal without a terminal, fetch_cohort's TermsNotAccepted and the
+    prompt itself now say that a person accepts the terms, at the prompt in a terminal;
+    that a script the person has authorized may pass the switch, each its own; and that an
+    automated assistant stops and asks the person.
+    """
+    manifest, blobs = release(FILES)
+    use(monkeypatch, manifest, accepted=False)
+    fetcher, calls = local_fetcher(blobs)
+
+    class Pipe:
+        def isatty(self):
+            return False
+
+    monkeypatch.setattr("sys.stdin", Pipe())
+    assert main(["download", "hcp-ya", "--out", str(tmp_path / "out")]) == 1
+    said = " ".join(capsys.readouterr().err.split())
+    with pytest.raises(download.TermsNotAccepted) as raised:
+        download.fetch_cohort(tmp_path / "out", fetcher=fetcher, **QUIET)
+    python = " ".join(str(raised.value).split())
+    for refusal, switch in ((said, "--accept-terms"), (python, "accept_terms=True")):
+        assert "A person must accept them once on this machine" in refusal
+        assert "run `sbci download hcp-ya` yourself in a terminal" in refusal
+        assert f"A script that person has authorized may pass {switch}" in refusal
+        assert refusal.endswith("An automated assistant must stop here and ask the person.")
+        assert "having read them" not in refusal
+    assert not calls and not (tmp_path / "out").exists()
+    person = Terminal("no\n")  # at a terminal, the prompt says it too, above the question
+    monkeypatch.setattr("sys.stdin", person)
+    monkeypatch.setattr("sys.stderr", person)
+    assert main(["download", "hcp-ya", "--out", str(tmp_path / "out")]) == 1
+    seen = " ".join("".join(person.shown).split())
+    told = "A person accepts these terms, once on this machine; an automated assistant must stop"
+    assert told in seen and seen.index(told) < seen.index('Type "I agree"')
+    assert not calls and not (config / download.TERMS_RECORD).exists()
 
 
 def test_the_terms_are_shown_on_stderr_so_a_redirected_output_hides_nothing(

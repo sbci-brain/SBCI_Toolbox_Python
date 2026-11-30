@@ -176,13 +176,20 @@ def test_the_minimum_versions_ci_installs_are_the_declared_minimums():
 
 
 def test_ci_downloads_with_the_terms_accepted_in_this_repository_alone():
-    """A fork's pull request, and a fork's own workflows, ran the download with --accept-terms."""
+    """A fork's pull request, and a fork's own workflows, ran the download with --accept-terms.
+
+    One job downloads and has the terms recorded as accepted, by the switch or by a call of
+    accept_terms() (F1: its own step, since the test accepts nothing), and only here.
+    """
     if not (ROOT / ".github").is_dir():
         pytest.skip("no .github/ beside the tests (an sdist)")
     path = ROOT / ".github" / "workflows" / "tests.yml"
     jobs = re.split(r"^  (?=[a-z][a-z-]*:\n)", path.read_text(encoding="utf-8"), flags=re.M)
-    downloading = [job for job in jobs if "SBCI_DOWNLOAD" in job or "--accept-terms" in job]
+    marks = ("SBCI_DOWNLOAD", "--accept-terms", "accept_terms")
+    downloading = [job for job in jobs if any(mark in job for mark in marks)]
     assert len(downloading) == 1 and downloading[0].startswith("five-minute-start:")
+    steps = downloading[0].split("\n    steps:\n", 1)[1]
+    assert steps.index("accept_terms('hcp-ya'") < steps.index("SBCI_DOWNLOAD")  # then the test
     condition = downloading[0].split("\n    if: >-\n", 1)[1].split("runs-on:")[0]
     condition = " ".join(condition.split())
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")

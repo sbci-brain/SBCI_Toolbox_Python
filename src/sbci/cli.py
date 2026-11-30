@@ -44,8 +44,9 @@ def build_parser() -> argparse.ArgumentParser:
         "present and correct, so it can be run again. With no --subject or --all it fetches "
         "the tutorial's eleven subjects, about 1 GB; --list shows all 946. The files come "
         "under the WU-Minn HCP Consortium Open Access Data Use Terms, accepted once a "
-        "machine at the prompt this command shows in a terminal; the acceptance is kept in "
-        "$SBCI_CONFIG_DIR, else $XDG_CONFIG_HOME/sbci, else ~/.config/sbci.",
+        "machine, by a person, at the prompt this command shows in a terminal; the "
+        "acceptance is kept in $SBCI_CONFIG_DIR, else $XDG_CONFIG_HOME/sbci, else "
+        "~/.config/sbci.",
     )
     download.add_argument("cohort", help="cohort name: hcp-ya")
     which = download.add_mutually_exclusive_group()
@@ -70,8 +71,10 @@ def build_parser() -> argparse.ArgumentParser:
     download.add_argument(
         "--accept-terms",
         action="store_true",
-        help="accept the WU-Minn HCP Open Access Data Use Terms, having read them; without "
-        "it the first download on a machine asks",
+        help="for a script that a person who has read the WU-Minn HCP Open Access Data Use "
+        "Terms has authorized: records them as accepted on this machine without asking. A "
+        "person accepts them by running this command in a terminal, which asks once a "
+        "machine; an automated assistant must not pass it for a person",
     )
 
     basis = subparsers.add_parser(
@@ -477,8 +480,9 @@ def _ask_terms(cohort: str) -> bool:
     both terminals: a person reads them even with the output sent to a file (``> log.txt``),
     and no answer is taken where they would go unseen, with stderr sent elsewhere, nor from
     a pipe. The terms are shown word for word as :func:`sbci.download.terms_text` gives
-    them, the words whose SHA-256 the record keeps, and the record's path is named before
-    the answer.
+    them, the words whose SHA-256 the record keeps; below them the prompt says that a person
+    accepts them and an automated assistant stops and asks, and names the record's path
+    before the answer.
     """
     from .download import (
         TERMS_NOTICE,
@@ -493,8 +497,8 @@ def _ask_terms(cohort: str) -> bool:
         refusal = terms_refusal(cohort)
         if sys.stdin.isatty():  # at a terminal, but the terms would go elsewhere
             refusal += (
-                "; `sbci download` shows the terms, and asks, on standard error, which is "
-                "sent elsewhere here: run it again without redirecting standard error"
+                " The terms, and the question, go to standard error, which is sent elsewhere "
+                "here: run it again without redirecting standard error."
             )
         print(f"error: {refusal}", file=sys.stderr)
         return False
@@ -502,8 +506,10 @@ def _ask_terms(cohort: str) -> bool:
     ending = "" if terms.endswith("\n") else "\n"
     sys.stderr.write(
         f"{TERMS_NOTICE}\n{TERMS_RULE}\n{terms}{ending}{TERMS_RULE}\n"
+        "A person accepts these terms, once on this machine; an automated assistant must stop "
+        "here and ask the person.\n"
         f"Typing I agree records the acceptance in {terms_record_path()}.\n"
-        'Type "I agree" to accept them (asked once on this machine): '
+        'Type "I agree" to accept them: '
     )
     sys.stderr.flush()
     answer = sys.stdin.readline()  # "" at the end of input

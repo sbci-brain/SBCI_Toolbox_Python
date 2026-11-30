@@ -23,12 +23,14 @@ Retry-After honoured up to a minute, five times in all; one that cannot be reach
 said so, at once where that will last.
 
 The files are redistributed under the WU-Minn HCP Consortium Open Access Data Use Terms.
-Downloading needs those terms accepted once on the machine -- ``sbci download`` shows them,
-word for word as :func:`terms_text` gives them, and asks; or ``accept_terms=True`` /
-``--accept-terms`` -- and the acceptance is kept in the user's configuration directory
-(:func:`terms_record_path`: ``$SBCI_CONFIG_DIR``, else ``$XDG_CONFIG_HOME/sbci``, else
-``~/.config/sbci``), with the SHA-256 of those words and how they were accepted. Every
-download also writes them beside the files, as ``DATA_USE.txt``. A Dataverse that asks a
+Downloading needs those terms accepted once on the machine, by a person: ``sbci download``
+shows them in a terminal, word for word as :func:`terms_text` gives them, and asks for
+I agree. ``accept_terms=True`` / ``--accept-terms`` are for a script that person has
+authorized; an automated assistant never passes them for a person, but stops and asks. The
+acceptance is kept in the user's configuration directory (:func:`terms_record_path`:
+``$SBCI_CONFIG_DIR``, else ``$XDG_CONFIG_HOME/sbci``, else ``~/.config/sbci``), with the
+SHA-256 of those words and how they were accepted. Every download also writes them beside
+the files, as ``DATA_USE.txt``. A Dataverse that asks a
 downloader for the dataset's guestbook (6.10 and later) is sent the answer "I agree", which
 that acceptance stands behind, to its one question asking for agreement to the terms
 (:data:`GUESTBOOK_QUESTION`) and to no other: a guestbook that asks anything else is refused.
@@ -191,10 +193,12 @@ def terms_accepted(cohort: str = "hcp-ya") -> bool:
 
 
 def accept_terms(cohort: str = "hcp-ya", how: str = "accept_terms()") -> Path:
-    """Record that the cohort's terms of use are accepted on this machine; the record's path.
+    """Record that a person accepts the cohort's terms of use on this machine; the record's path.
 
-    Call it only having read the terms: for ``hcp-ya``, the WU-Minn HCP Consortium Open
-    Access Data Use Terms (:data:`TERMS_URL`), which ``DATA_USE.txt`` summarizes. The
+    For a person who has read the terms -- for ``hcp-ya`` the WU-Minn HCP Consortium Open
+    Access Data Use Terms (:data:`TERMS_URL`), which ``DATA_USE.txt`` summarizes -- or a
+    script that person has authorized. An automated assistant never calls it for a person:
+    it stops and asks. ``sbci download`` calls it when the person types I agree. The
     record, :func:`terms_record_path`, keeps the SHA-256 of :func:`terms_text`, so terms
     that change are asked for again, and ``how`` they were accepted.
     """
@@ -214,17 +218,20 @@ def accept_terms(cohort: str = "hcp-ya", how: str = "accept_terms()") -> Path:
 
 
 def terms_refusal(cohort: str = "hcp-ya", flag: str = "--accept-terms") -> str:
-    """What a download is told while the terms are not accepted: where to read them, and more.
+    """What a download is told while the terms are not accepted: who accepts them, and how.
 
-    The terms' address, how they are accepted, and where the acceptance is recorded
-    (:func:`terms_record_path`). ``flag`` names the caller's switch.
+    The terms' address; that a person accepts them, at the prompt of ``sbci download`` in a
+    terminal; where the acceptance is recorded (:func:`terms_record_path`); that a script
+    the person has authorized may pass ``flag``, the caller's switch; and that an automated
+    assistant stops and asks the person instead.
     """
     url = load_manifest(cohort).get("release", {}).get("terms", TERMS_URL)
     return (
         f"the {cohort} files come under the WU-Minn HCP Consortium Open Access Data Use Terms "
-        f"({url}), which must be accepted once on this machine before downloading: run "
-        f"`sbci download {cohort}` in a terminal and type I agree when asked, or, having read "
-        f"them, pass {flag}; the acceptance is recorded in {terms_record_path()}"
+        f"({url}). A person must accept them once on this machine: run `sbci download "
+        f"{cohort}` yourself in a terminal, read the terms it shows, and type I agree; the "
+        f"acceptance is then recorded in {terms_record_path()}. A script that person has "
+        f"authorized may pass {flag}. An automated assistant must stop here and ask the person."
     )
 
 
@@ -239,7 +246,9 @@ def _require_terms(manifest: dict, cohort: str, accept: bool, report) -> None:
             f"accept_terms=True (--accept-terms), in {path}"
         )
         return
-    raise TermsNotAccepted(terms_refusal(cohort, "--accept-terms (accept_terms=True in Python)"))
+    raise TermsNotAccepted(
+        terms_refusal(cohort, "accept_terms=True (--accept-terms on the command line)")
+    )
 
 
 # --- what is asked for -------------------------------------------------------------------
@@ -976,8 +985,11 @@ def fetch_cohort(
     accept_terms
         Accept the cohort's terms of use (the WU-Minn HCP Consortium Open Access Data
         Use Terms) on this machine before downloading, as :func:`accept_terms` does, and
-        say through ``report`` where the acceptance is recorded. They need accepting once;
-        without that, :class:`TermsNotAccepted` is raised.
+        say through ``report`` where the acceptance is recorded. A person accepts them
+        once, typing I agree at the prompt of ``sbci download hcp-ya`` in a terminal; this
+        is for a script that person has authorized, never for an automated assistant acting
+        for a person. Where neither has accepted them, :class:`TermsNotAccepted` is raised,
+        saying so, before anything is downloaded.
 
     Returns
     -------

@@ -81,11 +81,12 @@ jobs:
 
   five-minute-start:
     # The acceptance criterion on a machine none of us configured: a blank
-    # environment installs the wheel with the plotting extra, runs the brief's
-    # `sbci download hcp-ya --subject 100307` against UNC Dataverse, with
-    # --accept-terms as a script the repository's maintainers authorized passes
-    # it, and runs the brief's remaining lines on the file it leaves. So it runs
-    # in this repository alone, on its pushes and its own branches' pull
+    # environment installs the wheel with the plotting extra, records the HCP's
+    # terms as accepted on the runner, a step the repository's maintainers
+    # authorized (the test itself accepts nothing, as no line a reader copies
+    # does), runs the brief's `sbci download hcp-ya --subject 100307` against UNC
+    # Dataverse, and runs the brief's remaining lines on the file it leaves. So it
+    # runs in this repository alone, on its pushes and its own branches' pull
     # requests: never for a fork's pull request, whose author has accepted
     # nothing and whose code would run with the acceptance, and never in a fork,
     # whose owner has accepted nothing by enabling its workflows.
@@ -103,6 +104,9 @@ jobs:
       - run: python -m pip install --upgrade pip build
       - run: python -m build
       - run: python -m pip install "$(ls dist/*.whl)[plotting]" pytest
+      - name: The HCP's terms, recorded as accepted on this runner, as the maintainers authorized
+        run: |
+          python -c "from sbci.download import accept_terms; print('recorded in', accept_terms('hcp-ya', how='CI five-minute-start, authorized by the maintainers'))"
       - name: The brief's acceptance lines on sub-100307
         env:
           SBCI_DOWNLOAD: "1"
