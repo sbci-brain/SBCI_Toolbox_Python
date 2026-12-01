@@ -1746,12 +1746,20 @@ through the two white surfaces instead (`--crossmesh`). Run on sub-100307,
 where both routes apply, that one puts 91% of the 32k vertices in the same
 cell as the exact route, 0.24 degrees from it at the median.
 
-**What the FC is.** Near what the SBCI pipeline computes
-(`calculate_residual_timeseries.py`, `calculate_fc.py`), but not the same. The
-pipeline regresses out six motion parameters, white-matter and CSF signals
+**What the FC is.** Near what the original SBCI pipeline computes
+([SBCI_Pipeline](https://github.com/sbci-brain/SBCI_Pipeline)'s
+`calculate_residual_timeseries.py` and `calculate_fc.py`), but not the same.
+That pipeline regresses out six motion parameters, white-matter and CSF signals
 (five components each) and the global signal (Cole et al., Human Brain Mapping
-2021). The HCP's ICA-FIX runs have had 24 motion parameters regressed out and
-the components FIX classes as noise removed, but no white-matter or CSF
+2021). The current one,
+[SBCI_Pipeline_Py3](https://github.com/sbci-brain/SBCI_Pipeline_Py3), cleans
+in FSFast instead: it regresses out the mean white-matter and ventricular CSF
+signals, the global signal, motion (three regressors from FSFast's own motion
+estimates, or six from the run's `*_motion.tsv`) and a polynomial trend, and
+filters the series to 0.009 to 0.08 Hz (its
+`preprocessing/preproc_step5_fmri.sh`). The HCP's ICA-FIX runs have had 24
+motion parameters regressed out and the components FIX classes as noise
+removed, but no white-matter or CSF
 signal, and these grayordinate files hold none to take it from (Smith et al.,
 NeuroImage 2013); some motion and global artefact remains in them (Burgess et
 al., Brain Connectivity 2016). Each run then has a constant, a linear trend and
@@ -1766,8 +1774,8 @@ its runs, frames and nuisance model.
 
 At the grid's resolution these full-band data are noisy: single grid vertices
 correlate weakly, and the default network stands out once they are pooled
-into regions. Band-passing to 0.01 to 0.1 Hz, which the pipeline does not do,
-strengthens every measure:
+into regions. Band-passing to 0.01 to 0.1 Hz, which the original pipeline does
+not do, strengthens every measure:
 
 | sub-100307 | full band, as released | `--bandpass 0.01 0.1` |
 | --- | --- | --- |
@@ -1777,23 +1785,51 @@ strengthens every measure:
 | Desikan regions: homotopic pairs | 0.38 | 0.54 |
 | left isthmus cingulate seed: precuneus, inferior parietal, medial orbitofrontal | 0.46, 0.36, 0.31 | 0.67, 0.49, 0.49 |
 
-The released files follow the pipeline and are not band-passed. `--no-gsr`
-keeps the global signal.
+The released files follow the original pipeline and are not band-passed.
+`--no-gsr` keeps the global signal.
 
 ## From a pipeline run
 
-The SBCI processing pipeline calls two commands when the package is installed
-in its image, and they can be run by hand on any run's output:
+The SBCI processing pipeline,
+[SBCI_Pipeline_Py3](https://github.com/sbci-brain/SBCI_Pipeline_Py3), takes a
+subject's scans to its connectomes on the grid, as `.mat` files in the run's
+output folder (`OUT` in its README). The image it runs in does not include
+this package. Unless the package has been made importable there, the run ends
+at the `.mat` files and its log says "The sbci analysis package is not
+installed: no .h5 files or QC page (the .mat results are complete)". Install
+the package where you work and run its two commands by hand:
 
 ```bash
-# needs: an SBCI pipeline run's output
-sbci convert PIPELINE_OUTPUT/sbci_output/files/work/sub-01/dwi_pipeline/sbci_connectome \
-    --subject sub-01 --out PIPELINE_OUTPUT/derivatives \
+# needs: an SBCI pipeline run's output folder, OUT
+sbci convert OUT/sbci_output/files/work/sub-01/dwi_pipeline/sbci_connectome \
+    --subject sub-01 --out OUT/derivatives \
     --pipeline-version VERSION --container-version IMAGE@sha256:DIGEST \
-    --config PROFILE                             # the run's profile.conf; writes sub-01_sc.h5 and sub-01_fc.h5
-sbci qc --sc PIPELINE_OUTPUT/derivatives/sub-01_sc.h5 --fc PIPELINE_OUTPUT/derivatives/sub-01_fc.h5 \
-    --run-dir PIPELINE_OUTPUT --out PIPELINE_OUTPUT/qc   # writes qc/index.html
+    --config OUT/config/profile.conf             # writes sub-01_sc.h5 and sub-01_fc.h5
+sbci qc --sc OUT/derivatives/sub-01_sc.h5 --fc OUT/derivatives/sub-01_fc.h5 \
+    --run-dir OUT --out OUT/qc                   # writes qc/index.html
 ```
+
+The values come from the run's own records. `VERSION` is the
+`pipeline_version` in `OUT/config/versions.json`, and `OUT/config/` holds a
+copy of the profile the run used, under its own name (`profile.conf` for a
+dataset's profile). `IMAGE@sha256:DIGEST` names the image the run used by its
+digest: with the pipeline's defaults, the one its `workflow/image_pin.sh`
+pins, `REPOSITORY:TAG@DIGEST`. The `container_version` in `versions.json` is
+the image's release name alone, and a file given it records which release
+ran, not which build.
+
+Where the input was laid out `sub-<label>/ses-<label>/`, as the pipeline's
+public a-ABCD subject is, the pipeline names the work folder after the
+session, so the path holds `work/ses-01/` instead of `work/sub-01/`. Give the
+subject and the session apart, `--subject sub-01 --session ses-01`, which
+writes `sub-01_ses-01_sc.h5` and `sub-01_ses-01_fc.h5`; `--subject ses-01` is
+refused.
+
+A run's files are not interchangeable with the released ones, even for an HCP
+Young Adult subject. The release's FC comes from the HCP's four
+ICA-FIX-cleaned runs, full band (*Functional connectivity from the HCP's
+resting state*, above); the pipeline's HCP Young Adult route cleans one
+unprocessed run, REST1_LR, in FSFast and band-passes it.
 
 `sbci convert` reads the folder's `smoothed_sc_avg_<bandwidth>_ico4.mat` and
 `fc_avg_ico4.mat`. The lower triangle has to be empty and every value finite;
@@ -1809,8 +1845,7 @@ read as text, never run: its `BANDWIDTH` and `RESOLUTION` have to agree with
 the file names. Each file is checked by `sbci validate` before it takes its
 name. A JSON report goes to stdout; the exit status is 0 when everything
 found was written and passed, 1 for an unusable input or a failed check, 2
-for a usage error. `--session` names a session's files,
-`sub-01_ses-<label>_sc.h5`.
+for a usage error.
 
 `sbci qc` writes a page with every validator check, the checks that tie the
 two files together, a few measures (the streamline count, the share of SC

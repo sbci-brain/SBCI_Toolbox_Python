@@ -14,6 +14,11 @@ The ico4 grid is the icosahedron subdivided four times, FreeSurfer's
 fsaverage4: 2,562 vertices per hemisphere, 5,124 in all, left then right. A connectome is a
 5,124 × 5,124 matrix over that grid, stored in one HDF5 file per subject.
 
+To make connectomes from your own scans, run the SBCI processing pipeline,
+[SBCI_Pipeline_Py3](https://github.com/sbci-brain/SBCI_Pipeline_Py3), and turn
+each run's output into these files with `sbci convert` (USAGE.md, *From a
+pipeline run*).
+
 **Status: pre-alpha.** Every method below is implemented and verified against
 its reference, and the connectomes of 946 HCP Young Adult subjects are
 published on UNC Dataverse, any of them one command away.
