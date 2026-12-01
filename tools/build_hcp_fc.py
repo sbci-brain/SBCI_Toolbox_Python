@@ -27,20 +27,21 @@ instead: its position on the native mesh's white surface in T1w space
 (``--crossmesh <id>/<id>.?.white.native.surf.gii``), the nearest vertex of FreeSurfer's
 white surface (``<id>/?h.white``), and that vertex's place on the FreeSurfer sphere.
 
-The nuisance model follows the original SBCI pipeline's (SBCI_Pipeline's)
-``calculate_residual_timeseries.py`` as far as these data allow: ICA-FIX has regressed out
-24 motion parameters and removed the components it classes as noise, though no white-matter
-or CSF signal (USAGE.md, *What the FC is*), and each run then has its global signal (the
-mean over all grayordinates), a constant and a linear trend regressed out (``--no-gsr``
-keeps the global signal). That pipeline does not band-pass (the current one,
-SBCI_Pipeline_Py3, filters to 0.009-0.08 Hz in FSFast); ``--bandpass 0.01 0.1`` filters
-each grid vertex's series first, which raises the fine-scale signal of these 0.72 s
-full-band data (PORTING.md). The connectivity follows that pipeline's ``calculate_fc.py``:
-the time series of the 32k vertices in a grid vertex's cell are averaged, and the FC is
-the Pearson correlation between those averages, here with each run's averages z-scored
-and the runs concatenated. A cortical grid vertex whose cell holds no 32k vertex (a few,
-where the HCP's medial wall and the grid's differ) takes the nearest one. The diagonal is
-one and the medial wall zero, as in the legacy FC. Every file written is validated.
+The nuisance model follows the first SBCI pipeline's ``calculate_residual_timeseries.py``
+(SBCI_Pipeline's ``pipeline_scripts/``) as far as these data allow: ICA-FIX has regressed
+out 24 motion parameters and removed the components it classes as noise, though it
+regressed out no white-matter or CSF signal (USAGE.md, *What the FC is*), and each run then
+has its global signal (the mean over all grayordinates), a constant and a linear trend
+regressed out (``--no-gsr`` keeps the global signal). That pipeline does not filter in time
+(the current one, SBCI_Pipeline_Py3, cleans in FSFast instead: USAGE.md);
+``--bandpass 0.01 0.1`` filters each grid vertex's series first, which raises the
+fine-scale signal of these 0.72 s full-band data (PORTING.md). The connectivity follows
+that pipeline's ``calculate_fc.py``: the time series of the 32k vertices in a grid
+vertex's cell are averaged, and the FC is the Pearson correlation between those averages,
+here with each run's averages z-scored and the runs concatenated. A cortical grid vertex
+whose cell holds no 32k vertex (a few, where the HCP's medial wall and the grid's differ)
+takes the nearest one. The diagonal is one and the medial wall zero, as in the legacy FC.
+Every file written is validated.
 """
 
 from __future__ import annotations

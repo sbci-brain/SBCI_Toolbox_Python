@@ -1746,18 +1746,21 @@ through the two white surfaces instead (`--crossmesh`). Run on sub-100307,
 where both routes apply, that one puts 91% of the 32k vertices in the same
 cell as the exact route, 0.24 degrees from it at the median.
 
-**What the FC is.** Near what the original SBCI pipeline computes
-([SBCI_Pipeline](https://github.com/sbci-brain/SBCI_Pipeline)'s
-`calculate_residual_timeseries.py` and `calculate_fc.py`), but not the same.
-That pipeline regresses out six motion parameters, white-matter and CSF signals
-(five components each) and the global signal (Cole et al., Human Brain Mapping
-2021). The current one,
-[SBCI_Pipeline_Py3](https://github.com/sbci-brain/SBCI_Pipeline_Py3), cleans
-in FSFast instead: it regresses out the mean white-matter and ventricular CSF
-signals, the global signal, motion (three regressors from FSFast's own motion
-estimates, or six from the run's `*_motion.tsv`) and a polynomial trend, and
-filters the series to 0.009 to 0.08 Hz (its
-`preprocessing/preproc_step5_fmri.sh`). The HCP's ICA-FIX runs have had 24
+**What the FC is.** Near what the first SBCI pipeline computes, but not the
+same. That pipeline, the one of Cole et al. (Human Brain Mapping 2021), is
+[SBCI_Pipeline](https://github.com/sbci-brain/SBCI_Pipeline)'s
+`pipeline_scripts/`: its `calculate_residual_timeseries.py` regresses out six
+motion parameters, white-matter and CSF signals (five components each), the
+global signal and a quadratic trend, with no temporal filtering, and its
+`calculate_fc.py` correlates what is left. SBCI_Pipeline's later routes moved
+the regression into FSFast, and the current pipeline,
+[SBCI_Pipeline_Py3](https://github.com/sbci-brain/SBCI_Pipeline_Py3), carries
+that on (its `preprocessing/preproc_step5_fmri.sh`). It regresses out the mean
+white-matter and ventricular CSF signals, the global signal, motion (three
+regressors from FSFast's own motion estimates, or six from the run's
+`*_motion.tsv`) and a quadratic trend, with FSFast's high- and low-pass options
+set at 0.009 and 0.08 Hz, and it correlates the residuals FSFast saves, which
+FSFast prewhitens by default. The HCP's ICA-FIX runs have had 24
 motion parameters regressed out and the components FIX classes as noise
 removed, but no white-matter or CSF
 signal, and these grayordinate files hold none to take it from (Smith et al.,
@@ -1774,7 +1777,7 @@ its runs, frames and nuisance model.
 
 At the grid's resolution these full-band data are noisy: single grid vertices
 correlate weakly, and the default network stands out once they are pooled
-into regions. Band-passing to 0.01 to 0.1 Hz, which the original pipeline does
+into regions. Band-passing to 0.01 to 0.1 Hz, which the first pipeline does
 not do, strengthens every measure:
 
 | sub-100307 | full band, as released | `--bandpass 0.01 0.1` |
@@ -1785,7 +1788,7 @@ not do, strengthens every measure:
 | Desikan regions: homotopic pairs | 0.38 | 0.54 |
 | left isthmus cingulate seed: precuneus, inferior parietal, medial orbitofrontal | 0.46, 0.36, 0.31 | 0.67, 0.49, 0.49 |
 
-The released files follow the original pipeline and are not band-passed.
+The released files follow the first pipeline and are not band-passed.
 `--no-gsr` keeps the global signal.
 
 ## From a pipeline run
@@ -1794,10 +1797,11 @@ The SBCI processing pipeline,
 [SBCI_Pipeline_Py3](https://github.com/sbci-brain/SBCI_Pipeline_Py3), takes a
 subject's scans to its connectomes on the grid, as `.mat` files in the run's
 output folder (`OUT` in its README). The image it runs in does not include
-this package. Unless the package has been made importable there, the run ends
-at the `.mat` files and its log says "The sbci analysis package is not
-installed: no .h5 files or QC page (the .mat results are complete)". Install
-the package where you work and run its two commands by hand:
+this package, so a run normally ends at the `.mat` files, and the job's log
+(`OUT/slurm-*.out`, as the pipeline's guide starts a job) says "The sbci
+analysis package is not installed: no .h5 files or QC page (the .mat results
+are complete)". Install the package where you work and run its two commands
+by hand:
 
 ```bash
 # needs: an SBCI pipeline run's output folder, OUT
@@ -1809,27 +1813,33 @@ sbci qc --sc OUT/derivatives/sub-01_sc.h5 --fc OUT/derivatives/sub-01_fc.h5 \
     --run-dir OUT --out OUT/qc                   # writes qc/index.html
 ```
 
-The values come from the run's own records. `VERSION` is the
-`pipeline_version` in `OUT/config/versions.json`, and `OUT/config/` holds a
-copy of the profile the run used, under its own name (`profile.conf` for a
-dataset's profile). `IMAGE@sha256:DIGEST` names the image the run used by its
-digest: with the pipeline's defaults, the one its `workflow/image_pin.sh`
-pins, `REPOSITORY:TAG@DIGEST`. The `container_version` in `versions.json` is
-the image's release name alone, and a file given it records which release
-ran, not which build.
+`VERSION` is the `pipeline_version` in the run's `OUT/config/versions.json`,
+and `OUT/config/` holds a copy of the profile the run used, under its own name
+(`profile.conf` or `profile.historical.conf` for a dataset's profile; the
+`profile` in `versions.json` names it). `IMAGE@sha256:DIGEST` names the image
+the run used by its digest. With the pipeline's defaults that is the image its
+`workflow/image_pin.sh` pins; for release 20261123,
+`sdszhauk/sbci-image:20261123@sha256:d5b6f2c64867238e0704cd408ad876460aeafe8610860391cc86c9d661feeb0a`.
+A run under Docker records it, by digest, as the `container` in
+`versions.json`. The `container_version` there is the release name alone,
+`sbci-full:20261123`: a file given it records which release ran, not which
+build, and `sbci convert` warns.
 
 Where the input was laid out `sub-<label>/ses-<label>/`, as the pipeline's
 public a-ABCD subject is, the pipeline names the work folder after the
 session, so the path holds `work/ses-01/` instead of `work/sub-01/`. Give the
-subject and the session apart, `--subject sub-01 --session ses-01`, which
-writes `sub-01_ses-01_sc.h5` and `sub-01_ses-01_fc.h5`; `--subject ses-01` is
-refused.
+subject (the name of the `sub-` folder in the run's input folder) and the
+session apart, `--subject sub-01 --session ses-01`, which writes
+`sub-01_ses-01_sc.h5` and `sub-01_ses-01_fc.h5`. `--subject ses-01` is
+refused, with exit 2. So is the pipeline's own call, where the package is
+importable in its image, since it passes the session as the subject.
 
 A run's files are not interchangeable with the released ones, even for an HCP
-Young Adult subject. The release's FC comes from the HCP's four
-ICA-FIX-cleaned runs, full band (*Functional connectivity from the HCP's
-resting state*, above); the pipeline's HCP Young Adult route cleans one
-unprocessed run, REST1_LR, in FSFast and band-passes it.
+Young Adult subject. The release's FC comes from the HCP's ICA-FIX-cleaned
+runs, full band (all four runs for 916 of the 946 subjects; *Functional
+connectivity from the HCP's resting state*, above). The pipeline's HCP Young
+Adult route takes one unprocessed run, REST1_LR, and cleans it in FSFast, as
+that section describes.
 
 `sbci convert` reads the folder's `smoothed_sc_avg_<bandwidth>_ico4.mat` and
 `fc_avg_ico4.mat`. The lower triangle has to be empty and every value finite;

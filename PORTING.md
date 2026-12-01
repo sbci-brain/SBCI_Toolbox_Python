@@ -166,7 +166,7 @@ checks are what resting-state FC must show, on the tutorial subject:
 | seed in the left isthmus cingulate | precuneus 0.46, inferior parietal 0.36, medial orbitofrontal 0.31: the default network |
 | the white-surface route subject B needs, run on the tutorial subject | 91% of the 32k vertices in the same cell as the exact route, 0.24 degrees from it at the median |
 
-The released files are full band, as the original pipeline computes FC. Coupling of
+The released files are full band, as the first pipeline computes FC. Coupling of
 each of the eleven subjects' SC with its own FC:
 
 | Form | Mean per subject |
@@ -4822,12 +4822,12 @@ without the volume. Item 32 had left this check open.
 ### Against the literature
 
 - **ICA-FIX** (USAGE.md, *What the FC is*). FIX had been said to remove the white-matter
-  and CSF artefacts the original pipeline regresses; it regresses 24 motion parameters and
+  and CSF artefacts the first pipeline regresses; it regresses 24 motion parameters and
   removes the components it classes as noise, and no white-matter or CSF signal (Smith et
   al., NeuroImage 2013), leaving some motion and global artefact (Burgess et al., Brain
-  Connectivity 2016), while the original pipeline regresses six motion parameters, five
+  Connectivity 2016), while the first pipeline regresses six motion parameters, five
   components each of white matter and CSF and the global signal (Cole et al. 2021). USAGE
-  now says the FC is near the original pipeline's, not the same.
+  now says the FC is near the first pipeline's, not the same.
 - **ENCORE's warp** was called an anatomical correspondence that applies to any map of
   the subject. It is a correspondence of connectivity that can be carried to other maps;
   the migration figure tests the carrying, with one warp planted in both the endpoints and
@@ -6405,53 +6405,79 @@ are kept with the review's record.
 - **The problem.**
   - No user page named the pipeline that makes the files. USAGE said the pipeline calls
     `sbci convert` and `sbci qc` "when the package is installed in its image", but its image
-    holds no such package, so a run ends at the `.mat` files. Nothing said where
+    holds no such package, so a run normally ends at the `.mat` files. Nothing said where
     `--pipeline-version`, `--container-version` and `--config` come from. Nor did anything
     say that a `sub-<label>/ses-<label>/` input names the work folder after the session, as
     the pipeline's public a-ABCD subject does.
   - USAGE's *What the FC is* gave "the pipeline's" nuisance model as six motion parameters,
     five components each of the white-matter and CSF signals, and the global signal, with
-    no band-pass. That is the original pipeline's, SBCI_Pipeline's
-    `calculate_residual_timeseries.py`. The current one regresses the mean white-matter and
-    ventricular CSF signals, the global signal, motion and a polynomial trend in FSFast, and
-    filters to 0.009 to 0.08 Hz. `tools/README.md`, `tools/build_hcp_fc.py`'s notes and
-    items 2 and 33 here said "the pipeline" in the same sense. The builder's notes also still
-    said that ICA-FIX had removed the white-matter and CSF artefacts, which item 33 had
-    corrected in USAGE.
+    no band-pass. That is the first SBCI pipeline's: SBCI_Pipeline's `pipeline_scripts/`,
+    whose `calculate_residual_timeseries.py` also regresses a quadratic trend. That
+    repository's later routes (`integrated_pipeline/` and the dataset examples) moved the
+    regression into FSFast, and the current pipeline carries that on. `tools/README.md`,
+    `tools/build_hcp_fc.py`'s notes and items 2 and 33 here said "the pipeline" in the same
+    sense. The builder's notes also still said that ICA-FIX had removed the white-matter and
+    CSF artefacts, which item 33 had corrected in USAGE.
 - **The fix.** The README's opening names and links SBCI_Pipeline_Py3. USAGE's *From a
   pipeline run* links it too, and says:
-  - that its image does not include the package, and what the run's log then says;
+  - that its image does not include the package, and what the job's log then says;
   - where each value comes from: the `pipeline_version` in `OUT/config/versions.json`, the
     copy of the profile in `OUT/config/`, and the image by the digest that the pipeline's
     `workflow/image_pin.sh` pins (`versions.json`'s `container_version` is the release name
-    alone);
-  - how to convert the session layout (`--subject sub-01 --session ses-01`);
+    alone; under Docker its `container` holds the digest);
+  - how to convert the session layout (`--subject sub-01 --session ses-01`, the subject
+    named by the input's `sub-` folder), and that the pipeline's own call is refused there;
   - that a run's FC is not the release's, even for an HCP Young Adult subject.
 
-  The FC notes say "the original pipeline" where they meant it, and USAGE gives the current
-  one's model beside it. The builder's notes say what ICA-FIX regressed, as USAGE does. Only
+  The FC notes say "the first pipeline" where they meant it. USAGE gives the current one's
+  model beside it: the mean white-matter and ventricular CSF signals, the global signal,
+  motion and a quadratic trend regressed out, with FSFast's high- and low-pass options set
+  at 0.009 and 0.08 Hz, and the correlation taken on FSFast's residuals, which are
+  prewhitened. The builder's notes say what ICA-FIX regressed, as USAGE does. Only
   documents change.
+- **A second reading.** A reviewer given only the change and the sources, not this
+  reasoning, found the first version of the FC text wrong in three places, all corrected
+  before merging:
+  - it set the current pipeline's cleaning against "the original pipeline", though
+    SBCI_Pipeline's own later routes already cleaned that way;
+  - it left out the first pipeline's quadratic trend;
+  - it said that the current pipeline "filters the series to 0.009 to 0.08 Hz". In FSFast
+    6.0.0, `-hpf` adds cosines up to 0.75 times the cutoff, merged with the polynomial
+    (`flac_desmat.m`). `-lpf`, "Experimental" in `mkanalysis-sess`, is a five-tap filter
+    (`fast_lpfmtx.m`), whose half power, computed from its taps, falls at 0.127 Hz at a TR of
+    0.72 s, 0.115 Hz at 0.8 s and 0.052 Hz at 3 s. And the residuals that `-svres` saves are
+    prewhitened, since the pipeline leaves FSFast's whitening on (`ACFBins` 30;
+    `fast_selxavg3.m`).
+
+  It also made the handoff more exact: the job's log is `OUT/slurm-*.out`; the profile's
+  copy may be `profile.historical.conf`; 916 of the 946 released subjects have all four
+  runs; and in the session layout the subject's label comes from the input folder.
 - **Checked.**
   - Every statement about the pipeline, against its files at `5bd1e4b`:
     `workflow/run_subject.sbatch` (what `versions.json` holds, the copy of the profile, the
-    call and the log line); `workflow/runtime_env.sh` and `workflow/image_pin.sh`;
-    `workflow/local_pipeline.py` and `workflow/preprocessing_executor.py` (the session's
-    folder); `preprocessing/preproc_step5_fmri.sh` (the cleaning); `datasets/hcp-ya/` (one
-    unprocessed run); and SBCI_Images' `Dockerfile.public` (no `sbci` package, and the
-    release name). The original pipeline's model, against SBCI_Pipeline's
-    `pipeline_scripts/sbci_step4_functional.sh`, its seed configurations (`-pca`) and
-    `calculate_residual_timeseries.py`, which takes five components of each.
-  - FSFast 6.0.0, the image's version, read on Longleaf. Its `-mcextreg` is "the same as
-    -nuisreg mcextreg 3" (`mkanalysis-sess`). Its `-hpf` is "implemented as a discrete
-    cosine transform", and its `-lpf` builds a filter matrix that `fast_selxavg3` applies
-    to the data and the design.
+    call and the log line); `workflow/runtime_env.sh`, `workflow/image_pin.sh` and
+    `workflow/workflow_executor.py`'s `profile_record`; `workflow/local_pipeline.py` and
+    `workflow/preprocessing_executor.py` (the session's folder);
+    `preprocessing/preproc_step5_fmri.sh` and every profile's `FMRI_POLYFIT=2` (the
+    cleaning); `datasets/hcp-ya/` (one unprocessed run); and SBCI_Images'
+    `Dockerfile.public` (no `sbci` package, and the release name). The first pipeline's
+    model, against SBCI_Pipeline's `pipeline_scripts/sbci_step4_functional.sh`, its seed
+    configurations (`-pca`) and `calculate_residual_timeseries.py`, which takes five
+    components of each and a quadratic trend by default. Its later routes, against
+    `integrated_pipeline/` and the dataset examples, which seed with `-mean`, set `-hpf` and
+    `-lpf`, and read FSFast's residuals through `convert_fsfast_timeseries.py`.
+  - FSFast 6.0.0, the image's version, read on Longleaf: `mkanalysis-sess` (`-mcextreg` is
+    "the same as -nuisreg mcextreg 3"; `ACFBins` 30 unless `-nowhiten`), `selxavg3-sess`
+    (`-svres` against `-svres-unwhitened`), `flac_desmat.m`, `flac_tfilter.m`,
+    `fast_lpfmtx.m`, `flac_customize.m` and `fast_selxavg3.m` (the filter applied to the data
+    and the design; the residuals whitened before they are saved).
   - USAGE's commands, as written, on a run made by `tests/test_convert.py`'s own builder:
     - in the plain layout, both files and the page are written;
     - in the session layout, `--subject ses-01` is refused with exit 2, and
       `--subject sub-01 --session ses-01` writes `sub-01_ses-01_sc.h5` and `_fc.h5`,
       compared with the run's own mapping;
-    - with `versions.json`'s release name alone, the files are written, with the warning
-      that USAGE describes.
+    - with `versions.json`'s release name alone, the files are written, and `sbci convert`
+      warns that they cannot say which build ran.
   - The whole suite on the Mac, 1,748 passed and 90 skipped, as on `cfa7760`; lint clean.
 
 ## Status
